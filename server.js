@@ -42,6 +42,7 @@ app.start().then(() => app.front.listen(PORT, HOST, () => {
   for (const a of HOST === '0.0.0.0' ? addresses() : [HOST]) console.log(`     https://${a}:${PORT}`);
   console.log(`\n  PIN pro první připojení:  ${app.devices.pin()}`);
   console.log(`  Otisk tohohle PC:         ${app.identity.code}\n`);
+  if (app.only.get()) console.log(`  Připojí se jen zařízení s MAC:  ${app.only.get()}\n`);
   console.log(`  Úpravy panelu na tomhle PC:  http://localhost:${PORT}/editor\n`);
   console.log('  Tohle okno nech otevřené, dokud panel používáš.\n');
 })).catch((e) => { console.error('Panel se nepodařilo spustit:', e.message); shutdown(1); });

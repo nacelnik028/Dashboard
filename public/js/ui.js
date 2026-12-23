@@ -10,6 +10,8 @@ export async function api(method, url, body, patience = 60000) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.error === 'pair') { emit('pair'); throw new Error('pair'); }
+  // Another device is the only one allowed now. The PC has a page that says so.
+  if (data.blocked) location.reload();
   if (!res.ok) throw Object.assign(new Error(data.error || 'Nepovedlo se.'), { status: res.status, data });
   return data;
 }

@@ -1,7 +1,7 @@
 // The settings form, the same on the tablet and in the editor on the PC. After a change it emits 'settings' with the old values.
 import { $, el } from './dom.js';
 import { S, emit, on } from './state.js';
-import { api, fail, sure } from './ui.js';
+import { api, fail, sure, toast } from './ui.js';
 import { changeSettings } from './changes.js';
 import { THEMES, skyColors } from './colors.js';
 
@@ -65,6 +65,28 @@ $('sCity').addEventListener('input', () => {
 });
 
 on('settings', paintSettings);
+
+// ---------- The only device that may connect ----------
+export async function showOnly() {
+  const { mac, here, yours } = await api('GET', '/api/only');
+  $('sOnlyNow').hidden = !mac;
+  $('sOnlyMac').textContent = mac;
+  $('sOnlyOff').hidden = $('sOnlyEdit').hidden = !here;
+  $('sOnlyHint').textContent = here ? (mac ? 'Nikdo jiný se nepřipojí, ani s PINem. Tohle PC se dostane na panel vždycky.' : 'Napiš MAC adresu tabletu a nikdo jiný se nepřipojí, ani s PINem. Najdeš ji v nastavení panelu na tabletu.')
+    : `${yours ? `Tohle zařízení má MAC adresu ${yours}. ` : ''}Omezení se mění jen na PC.`;
+}
+async function setOnly(mac) {
+  try {
+    const now = await api('PUT', '/api/only', { mac });
+    $('sOnly').value = '';
+    toast(now.mac ? `Připojí se už jen ${now.mac}.` : 'Připojit se zase může každé spárované zařízení.');
+    await showOnly();
+  } catch (e) { fail(e); }
+}
+$('sOnlySave').onclick = () => { if ($('sOnly').value.trim()) setOnly($('sOnly').value); else $('sOnly').focus(); };
+$('sOnlyOff').onclick = () => setOnly('');
+// Enter must save, not close the dialog around it.
+$('sOnly').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('sOnlySave').click(); } });
 
 // ---------- Paired devices ----------
 const day = (at) => { const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000); return days < 1 ? 'dnes' : days === 1 ? 'včera' : new Date(at).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' }); };

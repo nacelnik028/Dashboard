@@ -6,7 +6,7 @@ import { changeConfig, changeSettings, findButton, findPage, loadConfig, newId, 
 import { skyColors, useColors } from './colors.js';
 import { PAGES } from './tile.js';
 import { readForm, showType, startForm } from './keyform.js';
-import { listDevices, listNoticeApps } from './setform.js';
+import { listDevices, listNoticeApps, showOnly } from './setform.js';
 import { sortlist } from './sortlist.js';
 
 const SECTIONS = { home: ['Domů', 'home'], keys: ['Tlačítka', 'tiles'], settings: ['Nastavení', 'gear'] };
@@ -79,7 +79,7 @@ function show(id) {
   for (const b of $('sections').children) { if (b.dataset.go === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   for (const s of Object.keys(SECTIONS)) $('s-' + s).hidden = s !== id;
   document.querySelector('.inspector').scrollTop = 0;
-  if (id === 'settings') for (const list of [listNoticeApps, listDevices]) list().catch(fail);
+  if (id === 'settings') for (const list of [listNoticeApps, showOnly, listDevices]) list().catch(fail);
 }
 function paintAll() { emit('settings'); paintHome(); paintKeysPage(); }
 

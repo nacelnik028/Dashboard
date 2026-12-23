@@ -3,7 +3,7 @@ import { $, setIcon } from './dom.js';
 import { S, emit, on, studio, tellEditor } from './state.js';
 import { api, fail } from './ui.js';
 import { loadConfig } from './changes.js';
-import { listDevices, listNoticeApps } from './setform.js';
+import { listDevices, listNoticeApps, showOnly } from './setform.js';
 import { go } from './home.js';
 import { showPage } from './keys.js';
 import { carrying } from './arrange.js';
@@ -72,6 +72,7 @@ $('openSettings').onclick = () => {
   $('sCity').value = '';
   $('settings').showModal();
   listNoticeApps().catch(fail);
+  showOnly().catch(fail);
   listDevices().catch(fail);
 };
 // Enter in a search field must not close the dialog.

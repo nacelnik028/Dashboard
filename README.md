@@ -36,6 +36,10 @@ Kdo je spárovaný, může PC ovládat: psát, mačkat klávesy, hýbat myší i
   certifikát** → **Místní počítač** → **Důvěryhodné kořenové certifikační autority**. Když se změní adresa PC, je to potřeba zopakovat.
 - **Spárovaná zařízení** jsou dole v nastavení (ozubené kolo). Ztracený nebo cizí tablet tam odpojíš, ostatní zůstanou
   a okno na PC vypíše nový PIN. Víc než deset zařízení být nemůže. Jedenácté se zeptá, které se má odpojit.
+- **Jen jedno zařízení:** v nastavení na PC (`editor.cmd` → **Nastavení**) napiš MAC adresu tabletu. Ostatní pak panel odmítne ještě
+  před PINem, i když už byly spárované. Samotné PC se připojí vždycky. Adresu tabletu ukazuje nastavení panelu na tabletu
+  a odmítnutou vypíše okno `start.cmd`. Na tabletu u domácí Wi-Fi vypni náhodnou (soukromou) MAC adresu, jinak se může změnit
+  a panel ho přestane pouštět. MAC adresu jde napodobit, takže PIN a šifrování platí dál.
 - **Hádání PINu:** po několika špatných pokusech se párování na minutu zamkne a každé další zamčení trvá dvakrát déle, nejvýš hodinu.
 - **Složka `data`** je přístupná jen tvému účtu a správcům PC. Práva se nastaví při každém spuštění `start.cmd`, jiné účty
   a programy běžící pod nimi se do ní pak nedostanou.

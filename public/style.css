@@ -546,6 +546,9 @@ body:not(.desk) #fUpload { display: none; }
 .themes [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--accent); }
 .citynow { display: flex; align-items: center; justify-content: space-between; }
 .citynow strong { font-weight: 640; font-size: 20px; }
+.onlyedit { display: flex; gap: 8px; }
+.onlyedit input { flex: 1; min-width: 0; }
+.onlyedit button { flex: none; }
 .devices { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
 .devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; }
 .devices li > span { display: grid; min-width: 0; }

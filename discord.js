@@ -375,10 +375,13 @@ function createDiscord({ file, onChange }) {
   const need = () => { if (status !== 'ready') throw new Error('discord-off'); };
   const inCall = (what) => { need(); if (!channel) throw new Error(`${what} v hovoru.`); };
 
-  // Turning sharing on opens a picker on the PC, so only an early refusal is worth waiting for.
-  async function toggle(cmd, rights) {
+  function allowed(rights) {
     inCall('Tohle jde jen');
     if (!may(rights)) throw new Error('Kameru a sdílení nejdřív povol na stránce Discord.');
+  }
+  // Discord may ask something on the PC, so only an early refusal is worth waiting for.
+  async function toggle(cmd, rights) {
+    allowed(rights);
     const done = call(cmd, {}, { timeout: ASK_TIME });
     done.catch(() => {});
     await Promise.race([done, new Promise((r) => setTimeout(r, 1500))]);
@@ -465,6 +468,7 @@ function createDiscord({ file, onChange }) {
       }
     },
     toggleCamera: () => toggle('TOGGLE_VIDEO', CAMERA),
+    mayShare: () => allowed(SHARE),
     toggleShare: () => toggle('TOGGLE_SCREENSHARE', SHARE),
     async setUser(id, { volume, silenced }) {
       need();

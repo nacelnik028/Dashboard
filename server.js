@@ -57,7 +57,7 @@ function startHelper() {
   };
 }
 let reader = null, presser = null;
-const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam', 'offer', 'offertab', 'offerpress', 'offerclose', 'screens', 'look']);
+const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam', 'offer', 'offeropen', 'offermenu', 'offertab', 'offerpress', 'offerclose', 'screens', 'look']);
 const ask = (cmd, args = {}, timeout = 15000) => (SLOW.has(cmd) ? reader : presser).ask(cmd, args, timeout);
 
 // ---------- Installed apps and icons ----------
@@ -176,7 +176,11 @@ const ACTIONS = {
   discordDeaf: () => discord.toggleDeaf(),
   discordLeave: () => discord.leave(),
   discordCamera: () => discord.toggleCamera(),
-  discordShare: () => discord.toggleShare(),
+  // Only switches it off. Switched on this way, Discord would share a running game without asking.
+  discordShare: () => {
+    if (!discord.snapshot().sharing) throw new Error('Co sdílet, vybereš ťuknutím na Sdílet.');
+    return discord.toggleShare();
+  },
 };
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -435,25 +439,24 @@ async function closePicker() {
   await ask('pickclose');
 }
 async function openPicker() {
+  discord.mayShare();
   if (discord.snapshot().sharing) throw new Error('Už sdílíš. Nejdřív sdílení vypni.');
   await closePicker();
   const mine = picking = setTimeout(() => closePicker().catch(() => {}), 180000);
-  // Discord goes aside before it opens the choice, or it would flash on the PC. In the tray it has no window yet.
-  let aside = await ask('pickopen').then(() => true, () => false);
   try {
-    let refused = null, since = 0;
-    discord.toggleShare().catch((e) => { refused = e; });
+    // Discord goes aside before it opens the choice, or it would flash on the PC.
+    await ask('pickopen');
+    let pressed = false, since = 0;
     const got = await until(9000, async () => {
-      if (refused) throw refused;
-      // A running game that Discord knows is shared right away, without any choice.
       if (discord.snapshot().sharing || picking !== mine) return { things: [] };
-      aside ||= await ask('pickopen').then(() => true, () => false);
       const now = await readOffer();
       if (now) since ||= Date.now();
+      else if (!pressed) pressed = await ask('offeropen');
+      else await ask('offermenu');
       return now && (now.things.length || Date.now() - since > 1500) ? now : null;
     });
     if (picking !== mine) { await ask('offerclose').catch(() => {}); return { closed: true }; }
-    if (discord.snapshot().sharing) { await closePicker(); return { sharing: true }; }
+    if (discord.snapshot().sharing) { await closePicker(); return { closed: true }; }
     if (!got) throw new Error('Discord nabídku neukázal. Zkus to ještě jednou.');
     const screens = await ask('screens'), seen = new Map();
     offer = Array.from({ length: screens }, (_, i) => ({ screen: i, name: screens > 1 ? `Obrazovka ${i + 1}` : 'Celá obrazovka' }));
@@ -905,6 +908,7 @@ async function handle(req, res) {
 
 const FRIENDLY = {
   'no-mic': 'PC nemá žádný mikrofon.', 'no-speaker': 'PC nemá žádný zvukový výstup.',
+  'share-button': 'Tlačítko sdílení jsem v Discordu nenašel. Otevři na PC hlavní okno Discordu a zkus to znovu.',
   'discord-hidden': 'Okno Discordu na PC je zavřené nebo schované. Otevři ho a zkus to znovu.',
   'discord-off': 'Discord na PC neběží nebo ještě není propojený.', 'discord-timeout': 'Discord neodpověděl včas.',
   'app-missing': 'Tahle aplikace už na PC není.', 'helper-timeout': 'PC neodpovědělo včas.', 'helper-stopped': 'Zkus to za chvilku znovu.',

@@ -219,7 +219,6 @@ async function openShare() {
   box.showModal();
   let r;
   try { r = await api('POST', '/api/discord/pick', {}); } catch (e) { box.close(); return fail(e); }
-  if (r.sharing) { box.close(); return toast('Discord sdílí spuštěnou hru.'); }
   if (!box.open || !r.offer) return;
   shareNote('');
   list.replaceChildren(...r.offer.map((o) => {

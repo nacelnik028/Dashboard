@@ -153,6 +153,7 @@ public static class Deck {
   delegate bool MonitorProc(IntPtr m, IntPtr dc, ref RECT r, IntPtr p);
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] struct ANIMATION { public int Size, On; }
   [StructLayout(LayoutKind.Sequential)] struct PLACEMENT { public int Size, Flags, Show; public POINT Min, Max; public RECT Normal; }
   [DllImport("user32.dll")] static extern bool EnumWindows(WindowProc each, IntPtr p);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, WindowProc each, IntPtr p);
@@ -170,6 +171,7 @@ public static class Deck {
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref PLACEMENT p);
   [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref PLACEMENT p);
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint what, uint n, ref ANIMATION a, uint how);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint which);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -308,6 +310,14 @@ public static class Deck {
     return !IsIconic(h) && GetWindowRect(h, out r) && r.T == Corner().Y - PEEK;
   }
   static void Place(IntPtr h, int after, int x, int y) { SetWindowPos(h, (IntPtr)after, x, y, 0, 0, 0x11); }
+  // Without this Windows shows the window flying between the taskbar and its place.
+  static void PlaceStill(IntPtr h, ref PLACEMENT p) {
+    var a = new ANIMATION { Size = 8 };
+    bool on = SystemParametersInfo(0x48, 8, ref a, 0) && a.On != 0;
+    if (on) { a.On = 0; SystemParametersInfo(0x49, 8, ref a, 0); }
+    try { SetWindowPlacement(h, ref p); }
+    finally { if (on) { a.On = 1; SystemParametersInfo(0x49, 8, ref a, 0); } }
+  }
   // Discord is chosen in on the panel only, so meanwhile its window waits outside the screen. A few points
   // have to stay visible and on top: Windows does not draw a window that is minimized, covered or wholly outside.
   public static void PickOpen() {
@@ -326,7 +336,7 @@ public static class Deck {
       p.Flags = 0;
       p.Show = 4;
       p.Normal = new RECT { L = c.X - PEEK, T = c.Y - PEEK, R = c.X - PEEK + w, B = c.Y - PEEK + t };
-      SetWindowPlacement(h, ref p);
+      PlaceStill(h, ref p);
     } else {
       GetWindowRect(h, out stood);
       // The nearest ordinary window of another program above, to get back under it.
@@ -358,11 +368,14 @@ public static class Deck {
       SetWindowPos(h, (IntPtr)(-2), 0, 0, 0, 0, 0x13);
       if (placed.Show == 3) placed.Flags |= 2; // opens maximized again
       placed.Show = 7;
-      SetWindowPlacement(h, ref placed);
+      PlaceStill(h, ref placed);
       return;
     }
-    Place(h, -2, stood.L, stood.T);
-    if (above != IntPtr.Zero && IsWindow(above)) SetWindowPos(h, above, 0, 0, 0, 0, 0x13);
+    // It goes under the window that was above it while it is still outside, or it would flash over a running game.
+    SetWindowPos(h, (IntPtr)(-2), 0, 0, 0, 0, 0x13);
+    IntPtr under = IsWindow(above) ? above : front;
+    if (under != h && IsWindow(under)) SetWindowPos(h, under, 0, 0, 0, 0, 0x13);
+    SetWindowPos(h, IntPtr.Zero, stood.L, stood.T, 0, 0, 0x15);
   }
   // ----- What Discord offers to share -----
   // Discord describes its controls only to a program that asks the way a screen reader does.
@@ -392,18 +405,20 @@ public static class Deck {
     foreach (string c in (e.Cached.ClassName ?? "").Split(' ')) if (c.StartsWith(start, StringComparison.Ordinal)) return true;
     return false;
   }
-  // The choice has tabs (programs, screens, devices) and one button for each thing to share.
-  static bool Choice(IntPtr h, List<AutomationElement> tabs, List<AutomationElement> things) {
+  static AutomationElementCollection Controls(IntPtr h) {
     var want = new CacheRequest();
     want.Add(AutomationElement.NameProperty);
     want.Add(AutomationElement.ClassNameProperty);
     want.Add(AutomationElement.BoundingRectangleProperty);
-    AutomationElementCollection all;
+    want.Add(AutomationElement.IsEnabledProperty);
     using (want.Activate())
-      all = AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new OrCondition(
+      return AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new OrCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem)));
-    foreach (AutomationElement e in all) {
+  }
+  // The choice has tabs (programs, screens, devices) and one button for each thing to share.
+  static bool Choice(IntPtr h, List<AutomationElement> tabs, List<AutomationElement> things) {
+    foreach (AutomationElement e in Controls(h)) {
       if (HasClass(e, "source_")) things.Add(e);
       else if (HasClass(e, "segmentedControlOption_")) tabs.Add(e);
     }
@@ -447,10 +462,41 @@ public static class Deck {
     object how;
     if (e.TryGetCurrentPattern(InvokePattern.Pattern, out how)) { ((InvokePattern)how).Invoke(); return; }
     if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out how)) { ((SelectionItemPattern)how).Select(); return; }
+    if (e.TryGetCurrentPattern(TogglePattern.Pattern, out how)) { ((TogglePattern)how).Toggle(); return; }
     var r = e.Cached.BoundingRectangle;
     var o = new POINT();
     ClientToScreen(h, ref o);
     Click(h, (int)(r.X + r.Width / 2) - o.X, (int)(r.Y + r.Height / 2) - o.Y);
+  }
+  // Discord's own button always opens the choice, while its local command shares a running game at once.
+  // The call buttons stand in one row: camera, sharing, activities, sounds. Sharing is the second one and the only
+  // one that is not stretched. If this does not fit, nothing gets pressed, for it could be the camera.
+  public static bool OfferOpen() {
+    IntPtr h = Aside();
+    var row = new List<AutomationElement>();
+    foreach (AutomationElement e in Controls(h)) if (HasClass(e, "buttonColor_")) row.Add(e);
+    if (row.Count == 0) { Wake(h); return false; }
+    row.Sort(delegate(AutomationElement a, AutomationElement b) { return a.Cached.BoundingRectangle.X.CompareTo(b.Cached.BoundingRectangle.X); });
+    int narrow = 0;
+    foreach (var e in row) {
+      if (Math.Abs(e.Cached.BoundingRectangle.Y - row[0].Cached.BoundingRectangle.Y) > 5) throw new Exception("share-button");
+      if (!HasClass(e, "fullWidth_")) narrow++;
+    }
+    if (row.Count < 2 || row.Count > 4 || narrow != 1 || HasClass(row[1], "fullWidth_") || !row[1].Cached.IsEnabled) throw new Exception("share-button");
+    Press(h, row[1]);
+    return true;
+  }
+  // While somebody else's stream is being watched, the button opens a small menu first.
+  public static bool OfferMenu() {
+    IntPtr h = Aside();
+    AutomationElement e;
+    var want = new CacheRequest();
+    want.Add(AutomationElement.BoundingRectangleProperty);
+    using (want.Activate())
+      e = AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "manage-streams-share-your-screen"));
+    if (e == null) return false;
+    Press(h, e);
+    return true;
   }
   public static bool OfferTab(int n) {
     IntPtr h = Aside();
@@ -918,6 +964,8 @@ function Invoke-Request($r) {
     'pickopen'  { [Deck]::PickOpen(); return $true }
     'pickclose' { [Deck]::PickClose(); return $true }
     'offer'      { return [Deck]::Offer() }
+    'offeropen'  { return [Deck]::OfferOpen() }
+    'offermenu'  { return [Deck]::OfferMenu() }
     'offertab'   { return [Deck]::OfferTab([int]$r.n) }
     'offerpress' { return [Deck]::OfferPress([string]$r.name, [int]$r.nth) }
     'offerclose' { return [Deck]::OfferClose() }

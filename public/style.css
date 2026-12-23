@@ -439,7 +439,9 @@ h2 { font-size: 19px; font-weight: 620; letter-spacing: -.01em; }
 .ambient { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; cursor: none; animation: fade 1.2s; background:
   radial-gradient(70% 90% at 50% 115%, oklch(from var(--c1) .3 min(c, .1) h), transparent 75%), #050608; }
 @keyframes fade { from { opacity: 0; } }
-.ambient time { transition: transform 4s ease-in-out; font-size: 21vw; line-height: .8; white-space: nowrap; font-weight: 600; letter-spacing: -.045em; font-variant-numeric: tabular-nums; color: oklch(from var(--c1) .9 min(c, .05) h); }
+#aBox { transition: transform 4s ease-in-out; display: grid; justify-items: center; gap: 5vh; }
+#aNote { min-height: 1.4em; font-size: 24px; color: var(--soft); }
+.ambient time { font-size: 21vw; line-height: .8; white-space: nowrap; font-weight: 600; letter-spacing: -.045em; font-variant-numeric: tabular-nums; color: oklch(from var(--c1) .9 min(c, .05) h); }
 .alarm { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; gap: 28px; background: var(--accent); color: var(--on-accent); }
 .alarm svg { font-size: 120px; animation: shake .35s ease-in-out infinite alternate; }
 .alarm h1 { font-size: 64px; }
@@ -522,6 +524,11 @@ body:not(.desk) #fUpload { display: none; }
 .themes [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--accent); }
 .citynow { display: flex; align-items: center; justify-content: space-between; }
 .citynow strong { font-weight: 640; font-size: 20px; }
+.devices { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
+.devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; }
+.devices li > span { display: grid; min-width: 0; }
+.devices b { font-weight: 600; }
+.devices small { color: var(--soft); font-size: 15px; }
 .personvol { display: flex; align-items: center; gap: 16px; }
 #personNum { width: 4em; text-align: right; font-size: 22px; font-weight: 640; font-variant-numeric: tabular-nums; }
 .hours { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 16px 8px; border-radius: 24px; background: rgb(0 0 0 / .2); text-align: center; }
@@ -538,6 +545,9 @@ body:not(.desk) #fUpload { display: none; }
 .range i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
 
 .toast, .offline { position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); padding: 15px 26px; border-radius: 28px; background: var(--text); color: #14171c; font-weight: 620; max-width: 90vw; z-index: 12; box-shadow: 0 16px 40px rgb(0 0 0 / .45); animation: fade .2s; }
+.toast:not([hidden]) { display: flex; align-items: center; gap: 18px; }
+.toast button { margin: -6px -14px -6px 0; height: 44px; padding: 0 20px; border-radius: 22px; background: #14171c; color: var(--text); font-weight: 640; }
+.ambient:not([hidden]) ~ .offline { display: none; }
 .offline { bottom: auto; top: 18px; background: var(--alert); color: #33100a; }
 
 /* On-screen keyboard */

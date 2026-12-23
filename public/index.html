@@ -149,7 +149,7 @@
 </div>
 
 <div id="ambient" class="ambient" hidden>
-  <time id="aTime"></time>
+  <div id="aBox"><time id="aTime"></time><p id="aNote"></p></div>
 </div>
 
 <div id="banners" class="banners" role="status"></div>
@@ -206,7 +206,7 @@
   <form method="dialog">
     <h2>Co chceš sdílet?</h2>
     <div id="shareList" class="things"></div>
-    <div class="row end"><p id="shareNote" class="hint" role="status"></p><button class="soft">Zavřít</button></div>
+    <div class="row end"><p id="shareNote" class="hint" role="status"></p><button type="button" id="shareByHand" class="solid" hidden>Vybrat na PC</button><button class="soft">Zavřít</button></div>
   </form>
 </dialog>
 
@@ -237,12 +237,6 @@
 
 <div id="osk" class="osk" hidden></div>
 
-<script src="/core.js"></script>
-<script src="/forms.js"></script>
-<script src="/keyboard.js"></script>
-<script src="/discord.js"></script>
-<script src="/pages.js"></script>
-<script src="/notices.js"></script>
-<script src="/app.js"></script>
+<script type="module" src="/js/panel.js"></script>
 </body>
 </html>

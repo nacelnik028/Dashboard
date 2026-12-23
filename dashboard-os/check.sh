@@ -28,7 +28,7 @@ else echo "  -       Holý USB kabel k PC nepůjde. Na spojení kabelem je potř
 if [ -d /sys/firmware/efi ]; then ok "Start přes UEFI"; else bad "Nenastartováno přes UEFI, dual boot by nefungoval"; fi
 
 if [ -n "$1" ]; then
-  if curl -fsS -o /dev/null --max-time 4 "http://$1:8420/icon.svg"; then ok "Panel na PC odpovídá"
+  if curl -fsSk -o /dev/null --max-time 4 "https://$1:8420/icon.svg"; then ok "Panel na PC odpovídá"
   else bad "Panel na adrese $1 neodpovídá. Běží na PC start.cmd?"; fi
 fi
 echo

@@ -1,89 +1,14 @@
-'use strict';
-// Shared by the panel and the editor on the PC: how a button looks, the form that edits it and the settings form.
-const ACTION_NAMES = {
-  playpause: 'Přehrát / pozastavit', next: 'Další skladba', prev: 'Předchozí skladba', mute: 'Ztlumit zvuk', volup: 'Hlasitěji', voldown: 'Tišeji',
-  mic: 'Ztlumit mikrofon', discordMute: 'Discord: ztlumit se', discordDeaf: 'Discord: vypnout zvuk', discordLeave: 'Discord: odejít z hovoru',
-  discordCamera: 'Discord: kamera', discordShare: 'Discord: sdílení',
-  snip: 'Výstřižek obrazovky', screenshot: 'Uložit snímek obrazovky', record: 'Nahrávat hru', desktop: 'Zobrazit plochu', taskview: 'Přehled oken',
-  taskmgr: 'Správce úloh', lock: 'Zamknout PC', screenoff: 'Zhasnout monitory', sleep: 'Uspat PC', restart: 'Restartovat PC', shutdown: 'Vypnout PC',
-};
-const ACTION_ICONS = { playpause: 'play', mute: 'speakerOff', discordMute: 'micOff', discordDeaf: 'phonesOff', discordLeave: 'leave', discordCamera: 'camera', discordShare: 'share' };
-const KINDS = { app: 'Aplikace', url: 'Web', action: 'Funkce', keys: 'Zkratka', text: 'Text', series: 'Série', voice: 'Hovor', sound: 'Zvuk' };
-const COLORS = ['', '#ff7d5c', '#f2b13c', '#8fd06a', '#3fc1a5', '#4aa8f0', '#8f8cf5', '#e07bd0', '#f0566f', '#8a939c'];
-const EMOJIS = ['🎮', '🎧', '🎵', '🎬', '📺', '💬', '📁', '📝', '📚', '🧮', '💻', '🌐', '🔥', '⭐', '❤️', '🚀', '⚡', '🏠', '🌙', '☕', '🎯', '🏆', '🔒', '🧹'];
-const PAGES = { home: ['Domů', 'home'], mixer: ['Zvuk', 'sliders'], perf: ['Výkon', 'pulse'], discord: ['Discord', 'discord'], remote: ['Ovládání', 'pointer'], timer: ['Časovač', 'timer'] };
+// The form that edits one button, the same on the tablet and in the editor on the PC. After each change it emits 'draft'.
+import { $, el, svg } from './dom.js';
+import { S, emit } from './state.js';
+import { api, fail, slider } from './ui.js';
+import { findButton } from './changes.js';
+import { ACTION_ICONS, ACTION_NAMES, COLORS, EMOJIS, KINDS, dress, isGame } from './tile.js';
+import { loadGuilds, loadSounds, soundFace, soundSources, sounds } from './discord-data.js';
 
-let config = null, settings = null;
-// Each page fills in what should happen after a change in the forms.
-const hooks = { draft() {}, settings() {} };
-const findButton = (id) => config.pages.flatMap((p) => p.buttons).find((b) => b.id === id);
 const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
-// ---------- Colours of the panel ----------
-const THEMES = {
-  music: ['Podle hudby', null], sky: ['Podle denní doby', null],
-  coral: ['Korál', ['#ff7d5c', '#d6496f', '#6a3f8f']], honey: ['Med', ['#f2b13c', '#c96a2b', '#6b3f5c']],
-  sage: ['Šalvěj', ['#7fc08a', '#3f8f86', '#3b5a7a']], lagoon: ['Laguna', ['#3fc1c9', '#2f7fbf', '#354a9c']],
-  iris: ['Kosatec', ['#8f8cf5', '#b36fd6', '#3f5fb5']], rose: ['Růže', ['#f58fb0', '#b85a9e', '#4f4a9a']],
-  graphite: ['Grafit', ['#9aa3ad', '#6f7883', '#4c545e']],
-};
-function skyColors(h = new Date().getHours()) {
-  if (h < 5 || h >= 21) return ['#6f86e8', '#31508f', '#3a2f6b'];
-  if (h < 8) return ['#ff9f7a', '#c96a9a', '#4f6fc0'];
-  if (h < 16) return ['#5fb4f2', '#3f86d0', '#3fa7a0'];
-  return ['#ff8a5c', '#b84f7f', '#4a3f95'];
-}
-
-// ---------- Looks of a button ----------
-const isGame = (b) => b.type === 'app' && /^steam:\/\/rungameid\/\d+$/.test(b.appId || '');
-function face(b) {
-  if (b.emoji) return el('span', 'glyph emoji', b.emoji);
-  if (b.type === 'keys') return el('span', 'glyph combo', b.keys);
-  const name = b.type === 'action' ? ACTION_ICONS[b.action] || b.action : { voice: 'voice', text: 'text', series: 'series', sound: 'horn' }[b.type] || 'web';
-  return el('span', 'glyph', svg(name));
-}
-// The pictures a button can show, best first: its own one, the game's cover from Steam, the program's icon.
-function pictures(b) {
-  const list = [];
-  if (b.image) list.push(['/api/image?id=' + b.image, b.look !== 'icon']);
-  else if (b.emoji) return list;
-  else if (isGame(b) && b.look !== 'icon') list.push(['/api/cover?app=' + encodeURIComponent(b.appId), true]);
-  if (b.type === 'sound' && b.emojiId) list.push(['/api/emoji?id=' + b.emojiId, false]);
-  if (b.type === 'app' && b.appId) list.push(['/api/icon?v=2&app=' + encodeURIComponent(b.appId), false]);
-  return list;
-}
-// Fills a tile with the button's looks; the colour comes from its icon unless the user picked one.
-function dress(k, b) {
-  const name = el('span', 'name', b.label);
-  k.style.removeProperty('--tint');
-  k.style.removeProperty('--flat');
-  k.classList.remove('cover', 'flat');
-  if (b.color) k.style.setProperty('--tint', b.color);
-  const [first, ...rest] = pictures(b);
-  if (!first) return k.replaceChildren(face(b), name);
-  const img = new Image();
-  img.alt = '';
-  img.draggable = false;
-  const show = ([src, full]) => {
-    img.onload = () => {
-      if (full || b.color) return;
-      const flat = plateColor(img), c = pictureColors(img)[0];
-      if (flat) { k.style.setProperty('--flat', flat); k.classList.add('flat'); } else if (c) k.style.setProperty('--tint', c);
-    };
-    img.onerror = () => {
-      k.classList.remove('cover');
-      if (rest.length) show(rest.shift()); else img.replaceWith(face({ type: b.type === 'sound' ? 'sound' : 'url' }));
-    };
-    k.classList.toggle('cover', full);
-    img.style.objectPosition = full ? `50% ${b.focus ?? 35}%` : '';
-    img.src = src;
-  };
-  k.replaceChildren(img, name);
-  show(first);
-}
-
-// ---------- Button form ----------
-let apps = null, guilds = null, draft = null;
+let apps = null, draft = null;
+export const formState = () => JSON.stringify(draft);
 
 $('fTypes').append(...Object.entries(KINDS).map(([v, n]) => {
   const i = el('input'); i.type = 'radio'; i.name = 'type'; i.value = v;
@@ -120,14 +45,14 @@ $('fLooks').append(...[['', 'Přes celé tlačítko'], ['icon', 'Jako ikona']].m
   b.onclick = () => { draft.look = v; touchDraft(); };
   return b;
 }));
-const focusSlider = slider($('fFocus'), { onInput: (v) => { draft.focus = v; const i = $('preview').querySelector('img'); if (i) i.style.objectPosition = `50% ${v}%`; hooks.draft(); } });
+const focusSlider = slider($('fFocus'), { onInput: (v) => { draft.focus = v; const i = $('preview').querySelector('img'); if (i) i.style.objectPosition = `50% ${v}%`; emit('draft'); } });
 
 // Fills the name in unless the user has written their own.
 function autoName(old, name) {
   const f = $('fLabel');
   if (!f.value.trim() || f.value === (old || '').slice(0, 30)) f.value = draft.label = name.slice(0, 30);
 }
-function touchDraft() { paintDraft(); hooks.draft(); }
+function touchDraft() { paintDraft(); emit('draft'); }
 function paintDraft() {
   dress($('preview'), { ...draft, label: draft.label || 'Název' });
   $('preview').classList.toggle('call', draft.type === 'voice');
@@ -146,14 +71,14 @@ function paintDraft() {
     return el('li', '', b);
   }));
 }
-function showType() {
+export function showType() {
   draft.type = document.querySelector('[name=type]:checked').value;
   for (const e of document.querySelectorAll('[data-for]')) e.hidden = e.dataset.for !== draft.type;
   if (draft.type === 'app') listApps();
   if (draft.type === 'voice') showVoiceFields(draft);
   if (draft.type === 'sound') showSoundFields();
   if (draft.type === 'series') {
-    const all = config.pages.flatMap((p) => p.buttons).filter((b) => b.type !== 'series' && b.id !== draft.id);
+    const all = S.config.pages.flatMap((p) => p.buttons).filter((b) => b.type !== 'series' && b.id !== draft.id);
     const add = (step) => () => { if (draft.steps.length < 12) { draft.steps.push(step); touchDraft(); } };
     const pause = el('button', '', svg('timer'), el('span', '', 'Počkat 2 s'));
     pause.onclick = add({ wait: 2 });
@@ -161,10 +86,10 @@ function showType() {
   }
   paintDraft();
 }
-$('fTypes').addEventListener('change', () => { showType(); hooks.draft(); });
-$('fLabel').addEventListener('input', () => { draft.label = $('fLabel').value; const n = $('preview').querySelector('.name'); if (n) n.textContent = draft.label || 'Název'; hooks.draft(); });
+$('fTypes').addEventListener('change', () => { showType(); emit('draft'); });
+$('fLabel').addEventListener('input', () => { draft.label = $('fLabel').value; const n = $('preview').querySelector('.name'); if (n) n.textContent = draft.label || 'Název'; emit('draft'); });
 $('fKeys').addEventListener('input', () => { draft.keys = $('fKeys').value; touchDraft(); });
-for (const [id, key] of [['fUrl', 'url'], ['fText', 'text']]) $(id).addEventListener('input', () => { draft[key] = $(id).value; hooks.draft(); });
+for (const [id, key] of [['fUrl', 'url'], ['fText', 'text']]) $(id).addEventListener('input', () => { draft[key] = $(id).value; emit('draft'); });
 
 async function listApps() {
   if (!apps) {
@@ -199,8 +124,9 @@ async function fillChannels(select, guild, chosen) {
   Object.assign(draft, { guild, channel: select.value });
 }
 async function showVoiceFields(b) {
-  let ready = true;
-  try { guilds ??= await api('GET', '/api/discord/guilds'); } catch { ready = false; }
+  let guilds = null;
+  try { guilds = await loadGuilds(); } catch { /* Discord is not linked */ }
+  const ready = !!guilds;
   $('fVoiceOff').hidden = ready;
   $('fVoice').hidden = !ready;
   if (!ready) return;
@@ -208,26 +134,10 @@ async function showVoiceFields(b) {
   g.replaceChildren(...guilds.map((x) => new Option(x.name, x.id, false, x.id === b.guild)));
   await fillChannels($('fChannel'), g.value, b.channel).catch(fail);
 }
-$('fGuild').onchange = () => fillChannels($('fChannel'), $('fGuild').value).then(() => hooks.draft()).catch(fail);
-$('fChannel').onchange = () => { draft.channel = $('fChannel').value; hooks.draft(); };
+$('fGuild').onchange = () => fillChannels($('fChannel'), $('fGuild').value).then(() => emit('draft')).catch(fail);
+$('fChannel').onchange = () => { draft.channel = $('fChannel').value; emit('draft'); };
 
 // ---------- Soundboard ----------
-let sounds = null;
-async function loadSounds() { return (sounds = await api('GET', '/api/discord/sounds')); }
-// Servers that have some sounds; the ones that come with Discord are last.
-function soundSources() {
-  const all = new Map(sounds.map((s) => [s.from, s.guild]));
-  return [...all].sort((a, b) => (a[0] === '0') - (b[0] === '0') || a[1].localeCompare(b[1], 'cs'));
-}
-function soundFace(s) {
-  if (!s.emojiId) return s.emoji ? el('span', 'emo', s.emoji) : svg('horn');
-  const img = new Image();
-  img.alt = '';
-  img.loading = 'lazy';
-  img.onerror = () => img.replaceWith(svg('horn'));
-  img.src = '/api/emoji?id=' + s.emojiId;
-  return img;
-}
 async function showSoundFields() {
   let ready = true;
   try { await loadSounds(); } catch { ready = false; }
@@ -286,7 +196,7 @@ function seeThrough(g, c) {
 }
 $('fImageOff').onclick = () => { draft.image = ''; draft.look = ''; touchDraft(); };
 
-function startForm(b) {
+export function startForm(b) {
   draft = { type: 'app', label: '', appId: '', url: '', keys: '', action: 'playpause', text: '', steps: [], sound: '', from: '', emojiId: '', color: '', emoji: '', image: '', look: '', ...structuredClone(b || {}) };
   $('fLabel').value = draft.label;
   $('fUrl').value = draft.url;
@@ -296,7 +206,7 @@ function startForm(b) {
   document.querySelector(`[name=type][value=${draft.type}]`).checked = true;
 }
 // The button as the form describes it; what is missing comes back as an error for the user.
-function readForm() {
+export function readForm() {
   const { type, id, color, emoji, image, look, focus } = draft;
   const b = { label: $('fLabel').value, type, color, emoji, image, look, ...(id ? { id } : {}), ...(focus === undefined ? {} : { focus }) };
   if (type === 'app') {
@@ -319,64 +229,3 @@ function readForm() {
   if (type === 'action') { b.action = draft.action; b.label ||= ACTION_NAMES[b.action].slice(0, 30); }
   return b;
 }
-
-// ---------- Settings form ----------
-async function change(patch) {
-  const before = settings;
-  try { settings = await api('PUT', '/api/settings', { ...settings, ...patch }); paintSettings(); hooks.settings(before); } catch (e) { fail(e); }
-}
-function choices(box, list, key) {
-  box.replaceChildren(...list.map(([v, name]) => { const b = el('button', '', name); b.value = v; b.onclick = () => change({ [key]: v }); return b; }));
-}
-choices($('sAmbient'), [[0, 'Nikdy'], [3, '3 min'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min']], 'ambient');
-choices($('sKeyboard'), [['auto', 'Automaticky'], ['on', 'Vždy'], ['off', 'Nikdy']], 'keyboard');
-choices($('sNotify'), [['full', 'Celá'], ['name', 'Jen aplikace'], ['off', 'Vypnout']], 'notify');
-$('sThemes').append(...Object.entries(THEMES).map(([id, [name, colors]]) => {
-  const b = el('button', '', el('i'), el('span', '', name));
-  b.value = id;
-  (colors || (id === 'sky' ? skyColors() : ['#f2b13c', '#e07bd0', '#4aa8f0'])).forEach((c, i) => b.style.setProperty('--c' + (i + 1), c));
-  b.onclick = () => change({ theme: id });
-  return b;
-}));
-function paintSettings() {
-  for (const [box, v] of [['sAmbient', settings.ambient], ['sKeyboard', settings.keyboard], ['sNotify', settings.notify], ['sThemes', settings.theme]]) {
-    for (const b of $(box).children) b.setAttribute('aria-pressed', b.value === String(v));
-  }
-  $('sCityNow').hidden = !settings.city;
-  $('sCityName').textContent = settings.city?.name || '';
-  $('sAppsWrap').hidden = settings.notify === 'off' || !$('sApps').children.length;
-}
-// Programs that have a notification on the PC now, and those already silenced.
-async function listNoticeApps() {
-  const { access, apps: list } = await api('GET', '/api/notices/apps');
-  $('sNoticeOff').hidden = access;
-  $('sApps').replaceChildren(...list.map((a) => {
-    const b = el('button', 'chip', a.name || a.id);
-    const off = settings.muted.some((m) => m.id === a.id);
-    b.setAttribute('aria-pressed', !off);
-    b.onclick = async () => { await change({ muted: off ? settings.muted.filter((m) => m.id !== a.id) : [...settings.muted, a] }); listNoticeApps().catch(fail); };
-    return b;
-  }));
-  paintSettings();
-}
-$('sCityOff').onclick = () => change({ city: null });
-let cityWait;
-$('sCity').addEventListener('input', () => {
-  clearTimeout(cityWait);
-  const q = $('sCity').value.trim();
-  $('sCities').hidden = true;
-  if (q.length < 2) return;
-  cityWait = setTimeout(async () => {
-    try {
-      const list = await api('GET', '/api/cities?q=' + encodeURIComponent(q));
-      if ($('sCity').value.trim() !== q) return;
-      $('sCities').hidden = false;
-      $('sCities').replaceChildren(...list.map((c) => {
-        const b = el('button', '', el('span', '', c.name), el('span', 'soft', c.area));
-        b.onclick = () => { $('sCity').value = ''; $('sCities').hidden = true; change({ city: c }); };
-        return b;
-      }));
-      if (!list.length) $('sCities').textContent = 'Takové město neznám.';
-    } catch (e) { fail(e); }
-  }, 450);
-});

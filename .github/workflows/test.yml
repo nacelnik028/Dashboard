@@ -1,0 +1,30 @@
+name: Testy
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  panel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm test
+  # Skutečná instalace systému tabletu, aktualizace a návrat ke staré verzi.
+  tablet:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: sudo DASHBOARD_THROWAWAY=yes "$(which node)" test/tablet-system.js

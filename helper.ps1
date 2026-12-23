@@ -174,6 +174,7 @@ public static class Deck {
   [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint what, uint n, ref ANIMATION a, uint how);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint which);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
@@ -401,56 +402,70 @@ public static class Deck {
       }
     }
   }
-  static bool HasClass(AutomationElement e, string start) {
-    foreach (string c in (e.Cached.ClassName ?? "").Split(' ')) if (c.StartsWith(start, StringComparison.Ordinal)) return true;
-    return false;
-  }
-  static AutomationElementCollection Controls(IntPtr h) {
-    var want = new CacheRequest();
-    want.Add(AutomationElement.NameProperty);
-    want.Add(AutomationElement.ClassNameProperty);
-    want.Add(AutomationElement.BoundingRectangleProperty);
-    want.Add(AutomationElement.IsEnabledProperty);
-    using (want.Activate())
-      return AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new OrCondition(
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem)));
-  }
-  // The choice has tabs (programs, screens, devices) and one button for each thing to share.
-  static bool Choice(IntPtr h, List<AutomationElement> tabs, List<AutomationElement> things) {
-    foreach (AutomationElement e in Controls(h)) {
-      if (HasClass(e, "source_")) things.Add(e);
-      else if (HasClass(e, "segmentedControlOption_")) tabs.Add(e);
-    }
-    return tabs.Count > 1;
-  }
   static IntPtr Aside() {
     IntPtr h = DiscordWindow();
     if (IsIconic(h)) throw new Exception("discord-hidden");
     return h;
   }
-  public static string Offer() {
+  // Lists the controls and says nothing about their meaning: lib/discord-ui.js decides which one to press.
+  static readonly List<AutomationElement> controls = new List<AutomationElement>();
+  static int stamp = 0;
+  static string Flat(object o) { return Q(((o as string) ?? "").Replace('\n', ' ')); }
+  public static string Controls(bool wake) {
     IntPtr h = Aside();
-    var tabs = new List<AutomationElement>();
-    var things = new List<AutomationElement>();
-    if (!Choice(h, tabs, things)) { Wake(h); return ""; }
-    var open = new List<KeyValuePair<string, IntPtr>>();
+    if (wake) Wake(h);
+    controls.Clear();
+    stamp++;
+    var want = new CacheRequest();
+    foreach (var p in new[] { AutomationElement.NameProperty, AutomationElement.ClassNameProperty, AutomationElement.AutomationIdProperty, AutomationElement.ControlTypeProperty,
+      AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty, SelectionItemPattern.IsSelectedProperty }) want.Add(p);
+    var o = new POINT();
+    ClientToScreen(h, ref o);
+    var b = new StringBuilder("{\"stamp\":").Append(stamp).Append(",\"controls\":[");
+    using (want.Activate())
+      foreach (AutomationElement e in AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new OrCondition(
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.RadioButton),
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem)))) {
+        var r = e.Cached.BoundingRectangle;
+        if (r.IsEmpty) continue;
+        var t = e.Cached.ControlType;
+        object on = e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty);
+        b.Append(controls.Count > 0 ? "," : "").Append("{\"n\":").Append(controls.Count)
+         .Append(",\"kind\":\"").Append(t == ControlType.Button ? "button" : t == ControlType.MenuItem ? "menu" : "tab")
+         .Append("\",\"name\":").Append(Flat(e.Cached.Name)).Append(",\"class\":").Append(Flat(e.Cached.ClassName)).Append(",\"id\":").Append(Flat(e.Cached.AutomationId))
+         .Append(",\"x\":").Append((int)r.X - o.X).Append(",\"y\":").Append((int)r.Y - o.Y).Append(",\"w\":").Append((int)r.Width).Append(",\"h\":").Append((int)r.Height)
+         .Append(",\"enabled\":").Append(e.Cached.IsEnabled ? "true" : "false").Append(",\"selected\":").Append(on is bool && (bool)on ? "true" : "false").Append('}');
+        controls.Add(e);
+      }
+    b.Append("],\"windows\":[");
+    bool first = true;
     EnumWindows(delegate(IntPtr w, IntPtr p) {
       if (!IsWindowVisible(w) || IsIconic(w)) return true;
       var t = new StringBuilder(512);
-      if (GetWindowText(w, t, 512) > 0) open.Add(new KeyValuePair<string, IntPtr>(t.ToString().Trim(), w));
+      if (GetWindowText(w, t, 512) == 0) return true;
+      b.Append(first ? "" : ",").Append("{\"title\":").Append(Flat(t.ToString())).Append(",\"handle\":").Append(w.ToInt64()).Append('}');
+      first = false;
       return true;
     }, IntPtr.Zero);
-    var b = new StringBuilder("{\"tab\":");
-    b.Append(tabs.FindIndex(delegate(AutomationElement e) { return HasClass(e, "pillItemSelected_"); })).Append(",\"things\":[");
-    for (int i = 0; i < things.Count; i++) {
-      string name = things[i].Cached.Name ?? "";
-      int at = open.FindIndex(delegate(KeyValuePair<string, IntPtr> o) { return o.Key == name.Trim(); });
-      long handle = at < 0 ? 0 : open[at].Value.ToInt64();
-      if (at >= 0) open.RemoveAt(at);
-      b.Append(i > 0 ? "," : "").Append("{\"name\":").Append(Q(name)).Append(",\"window\":").Append(handle).Append('}');
-    }
     return b.Append("]}").ToString();
+  }
+  // Only from the list that was read last, or something else could be pressed than what was meant.
+  public static bool PressControl(int from, int n) {
+    if (from != stamp || n < 0 || n >= controls.Count) return false;
+    Press(Aside(), controls[n]);
+    return true;
+  }
+  public static bool ClickAt(int x, int y) { Click(Aside(), x, y); return true; }
+  // For finishing by hand: Discord in its usual place and in front.
+  public static void ShowDiscord() {
+    IntPtr h = DiscordWindow();
+    if (moved == h || Away(h)) PickClose();
+    if (IsIconic(h)) ShowWindow(h, 9);
+    keybd_event(0, 0, 0, UIntPtr.Zero);
+    keybd_event(0, 0, 2, UIntPtr.Zero);
+    SetForegroundWindow(h);
   }
   static void Click(IntPtr h, int x, int y) {
     IntPtr at = Pair(x, y);
@@ -467,62 +482,6 @@ public static class Deck {
     var o = new POINT();
     ClientToScreen(h, ref o);
     Click(h, (int)(r.X + r.Width / 2) - o.X, (int)(r.Y + r.Height / 2) - o.Y);
-  }
-  // Discord's own button always opens the choice, while its local command shares a running game at once.
-  // The call buttons stand in one row: camera, sharing, activities, sounds. Sharing is the second one and the only
-  // one that is not stretched. If this does not fit, nothing gets pressed, for it could be the camera.
-  public static bool OfferOpen() {
-    IntPtr h = Aside();
-    var row = new List<AutomationElement>();
-    foreach (AutomationElement e in Controls(h)) if (HasClass(e, "buttonColor_")) row.Add(e);
-    if (row.Count == 0) { Wake(h); return false; }
-    row.Sort(delegate(AutomationElement a, AutomationElement b) { return a.Cached.BoundingRectangle.X.CompareTo(b.Cached.BoundingRectangle.X); });
-    int narrow = 0;
-    foreach (var e in row) {
-      if (Math.Abs(e.Cached.BoundingRectangle.Y - row[0].Cached.BoundingRectangle.Y) > 5) throw new Exception("share-button");
-      if (!HasClass(e, "fullWidth_")) narrow++;
-    }
-    if (row.Count < 2 || row.Count > 4 || narrow != 1 || HasClass(row[1], "fullWidth_") || !row[1].Cached.IsEnabled) throw new Exception("share-button");
-    Press(h, row[1]);
-    return true;
-  }
-  // While somebody else's stream is being watched, the button opens a small menu first.
-  public static bool OfferMenu() {
-    IntPtr h = Aside();
-    AutomationElement e;
-    var want = new CacheRequest();
-    want.Add(AutomationElement.BoundingRectangleProperty);
-    using (want.Activate())
-      e = AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "manage-streams-share-your-screen"));
-    if (e == null) return false;
-    Press(h, e);
-    return true;
-  }
-  public static bool OfferTab(int n) {
-    IntPtr h = Aside();
-    var tabs = new List<AutomationElement>();
-    if (!Choice(h, tabs, new List<AutomationElement>()) || n >= tabs.Count) return false;
-    Press(h, tabs[n]);
-    return true;
-  }
-  // Two windows can have the same name, so it also says which one of them.
-  public static bool OfferPress(string name, int nth) {
-    IntPtr h = Aside();
-    var things = new List<AutomationElement>();
-    if (!Choice(h, new List<AutomationElement>(), things)) return false;
-    foreach (var e in things) if (e.Cached.Name == name && nth-- == 0) { Press(h, e); return true; }
-    return false;
-  }
-  // A click beside the choice closes it.
-  public static bool OfferClose() {
-    IntPtr h = Aside();
-    var tabs = new List<AutomationElement>();
-    if (!Choice(h, tabs, new List<AutomationElement>())) return false;
-    var o = new POINT();
-    ClientToScreen(h, ref o);
-    var r = tabs[0].Cached.BoundingRectangle;
-    Click(h, Math.Max(4, ((int)r.X - o.X) / 3), (int)(r.Y + r.Height / 2) - o.Y);
-    return true;
   }
   static List<RECT> Screens() {
     var all = new List<RECT>();
@@ -584,7 +543,6 @@ public static class Deck {
     } finally { b.UnlockBits(d); }
   }
   static IntPtr Pair(int x, int y) { return (IntPtr)((y << 16) | (x & 0xFFFF)); }
-  // Place in the window from 0 to 1; wheel other than 0 scrolls there instead of a click.
 
   static Dictionary<uint, long> lastTimes = new Dictionary<uint, long>();
   static long lastStamp = 0;
@@ -963,14 +921,13 @@ function Invoke-Request($r) {
     'drives' { return [Deck]::Drives() }
     'pickopen'  { [Deck]::PickOpen(); return $true }
     'pickclose' { [Deck]::PickClose(); return $true }
-    'offer'      { return [Deck]::Offer() }
-    'offeropen'  { return [Deck]::OfferOpen() }
-    'offermenu'  { return [Deck]::OfferMenu() }
-    'offertab'   { return [Deck]::OfferTab([int]$r.n) }
-    'offerpress' { return [Deck]::OfferPress([string]$r.name, [int]$r.nth) }
-    'offerclose' { return [Deck]::OfferClose() }
+    'controls'    { return [Deck]::Controls([bool]$r.wake) }
+    'press'       { return [Deck]::PressControl([int]$r.stamp, [int]$r.n) }
+    'clickat'     { return [Deck]::ClickAt([int]$r.x, [int]$r.y) }
+    'discordshow' { [Deck]::ShowDiscord(); return $true }
     'screens'    { return [Deck]::ScreenCount() }
     'look'       { return [Deck]::Look([long]$r.window, [int]$r.screen) }
+    'chime'     { [System.Media.SystemSounds]::Exclamation.Play(); return $true }
     'screenoff' { [Deck]::ScreenOff(); return $true }
     'sleep'  { [Deck]::Sleep(); return $true }
     'power'  { $null = [Diagnostics.Process]::Start((Join-Path $env:SystemRoot 'System32\shutdown.exe'), [string]$r.flags); return $true }

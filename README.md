@@ -5,9 +5,10 @@ Dotykový panel s tlačítky a údaji o PC. Aplikace běží na PC, tablet ji je
 ## Spuštění
 
 1. Na PC spusť `start.cmd`. Když se Windows zeptá na síť, povol **soukromé sítě**.
-2. Na tabletu (ve stejné síti) otevři v Edge adresu, kterou vypíše okno na PC.
-3. Opiš PIN z okna. Tablet si PC zapamatuje, podruhé už PIN nechce.
-4. Klávesa `F11` přepne na celou obrazovku.
+2. Na tabletu (ve stejné síti) otevři v Edge adresu, kterou vypíše okno na PC. Musí začínat `https://`.
+3. Prohlížeč varuje, že certifikát nezná. Je to v pořádku, PC si ho vyrobilo samo: **Upřesnit** → **Pokračovat**.
+4. Opiš PIN z okna. Tablet si PC zapamatuje. PIN chce znovu, až když se 30 dní nepoužije nebo ho odpojíš.
+5. Klávesa `F11` přepne na celou obrazovku.
 
 Aby tablet nezhasínal: Nastavení → Systém → Napájení → vypnutí obrazovky **Nikdy** (při napájení).
 
@@ -17,16 +18,30 @@ Aby tablet nezhasínal: Nastavení → Systém → Napájení → vypnutí obraz
 - **Zvuk:** hlasitost každé aplikace zvlášť a přepnutí výstupu, třeba ze sluchátek na monitor.
 - **Výkon:** grafy procesoru, grafiky a paměti, síť, disky a co nejvíc zatěžuje PC.
 - **Ovládání:** touchpad pro myš na PC, psaní do PC a často používané klávesy.
-- **Časovač:** odpočet s upozorněním a stopky.
+- **Časovač:** odpočet s upozorněním a stopky. Když prohlížeč na tabletu nesmí hrát, zazvoní místo něj PC.
 - **Oznámení z PC:** co přijde na PC, vyjede i na panelu. Starší najdeš pod zvonečkem.
 - **Klidový režim:** když se panelu chvíli nikdo nedotkne, zůstane jen čas se sekundami. Zpátky ho vrátí ťuknutí.
 
 Barvy, město pro počasí, klidový režim, oznámení a klávesnice na obrazovce se nastavují ozubeným kolem.
 
+## Zabezpečení
+
+Kdo je spárovaný, může PC ovládat: psát, mačkat klávesy, hýbat myší i ho vypnout. Proto:
+
+- **Spojení je šifrované.** Klíč leží v `data/tls-key.pem` a nikam ho nekopíruj. Bez šifrování funguje panel jen přímo na PC.
+- **Otisk PC** vypisuje okno `start.cmd`. Samostatný systém na tabletu podle něj pozná, že mluví s tvým PC. Běžný prohlížeč
+  to nepozná, varování o certifikátu proto odklikávej jen doma.
+- **Bez varování v Edge:** na tabletu s Windows otevři `https://ADRESA_PC:8420/panel.crt`, stažený soubor otevři a dej **Nainstalovat
+  certifikát** → **Místní počítač** → **Důvěryhodné kořenové certifikační autority**. Když se změní adresa PC, je to potřeba zopakovat.
+- **Spárovaná zařízení** jsou dole v nastavení (ozubené kolo). Ztracený nebo cizí tablet tam odpojíš, ostatní zůstanou
+  a okno na PC vypíše nový PIN. Víc než deset zařízení být nemůže. Jedenácté se zeptá, které se má odpojit.
+- Používej ho jen v domácí síti. Z internetu se panel připojit nenechá.
+
 ## Úpravy na PC
 
 Když běží `start.cmd`, spusť `editor.cmd` (nebo otevři `http://localhost:8420/editor`). Poprvé opiš do náhledu PIN.
-Uprostřed je živý náhled panelu, vpravo úpravy. Všechno se ukládá samo a tablet se hned překreslí.
+Uprostřed je živý náhled panelu, vpravo úpravy. Všechno se ukládá samo a tablet se hned překreslí. Upravovat můžeš na PC i na
+tabletu zároveň, změny se spojí. Když na obou změníš stejné tlačítko, panel se zeptá, které platí.
 
 - **Domů:** které karty jsou vedle tlačítek a v jakém pořadí, na které straně, vlastní poznámka a stránky v liště.
 - **Tlačítka:** klikni v náhledu na tlačítko, nebo ho přetáhni. Jde nahrát i vlastní obrázek.
@@ -40,6 +55,7 @@ Hry ze Steamu mají na tlačítku obal z knihovny Steamu. Přepnout na ikonu neb
 přejmenuješ nebo smažeš.
 
 Ťuknutím vedle okna se změny uloží a okno se zavře, zahodíš je tlačítkem **Zrušit**. Úpravy ukončíš ťuknutím mimo tlačítka.
+Před smazáním se panel zeptá a pak ještě chvíli nabízí **Vrátit**.
 
 Tlačítko umí spustit aplikaci, otevřít web, stisknout klávesovou zkratku, napsat text, připojit se do hovoru, pustit zvuk
 ze soundboardu, spustit jednu z připravených funkcí nebo víc tlačítek po sobě.
@@ -48,8 +64,6 @@ ze soundboardu, spustit jednu z připravených funkcí nebo víc tlačítek po s
 
 Panel ukazuje oznámení, která jsou v centru oznámení Windows. V nastavení jde ukazovat jen názvy aplikací, některé aplikace
 ztlumit, nebo oznámení vypnout. Panel je nikam neukládá.
-
-Spojení s tabletem není šifrované, takže text zpráv jde domácí sítí čitelně. Komu to vadí, ať zvolí **Jen aplikace**.
 
 ## Discord
 
@@ -61,6 +75,9 @@ Panel ukazuje hovor, kdo mluví a kdo je ztlumený nebo neslyší, a umí ztlumi
   sdílet, vybereš na tabletu ťuknutím na náhled okna nebo celé obrazovky. Discord se na PC mezitím schová za okraj obrazovky.
 
 Soundboard, kamera a sdílení nejsou v oficiálním návodu Discordu, takže je může změnit bez varování.
+
+Když panel po aktualizaci Discordu nepozná tlačítko pro sdílení, nic nemačká a nabídne **Vybrat na PC**. Co v okně viděl, uloží
+do `data/discord-okno.json` (bez jmen lidí a kanálů). Názvy, podle kterých hledá, jsou v `lib/discord-ui.json` a stačí je tam doplnit.
 
 Jednou je potřeba ho propojit. Nejlíp na PC, na adrese `http://localhost:8420`, stránka **Discord**:
 
@@ -77,9 +94,30 @@ může být mikrofon po jeho zavření zase zapnutý.
 
 Vzhled i funkce bere tablet z PC. Po změně souborů na PC zavři okno `start.cmd` a spusť ho znovu, tablet se načte sám.
 
-Systém tabletu (`dashboard-os/setup.sh`) se aktualizuje z GitHubu: tablet se tam po každém zapnutí podívá a jinou verzi si
-nainstaluje. Stačí ji nahrát do větve `main`. Skript na tabletu běží jako správce, takže kdo může zapisovat do repozitáře,
-ovládá tablet. Účet na GitHubu si chraň dvoufázovým přihlášením.
+Systém tabletu (`dashboard-os/setup.sh`) se aktualizuje z GitHubu: tablet se tam po každém zapnutí podívá a novější verzi si
+nainstaluje. Po úpravě skriptu:
+
+1. `npm run sign` zvedne číslo verze a skript podepíše. Bez platného podpisu ho tablet nevezme, ani kdyby se někdo dostal
+   k účtu na GitHubu.
+2. Nahraj ho do větve `main`.
+
+Podpisový klíč je v `data/release-key.pem` jen na tomhle PC. **Zálohuj si ho.** Bez něj už tablety žádnou aktualizaci nepřijmou
+a skript by se na nich musel spustit ručně.
+
+Když se s novou verzí panel do dvou minut nerozběhne, tablet se sám vrátí k předchozí.
+
+## Testy
+
+`npm test` vyzkouší server, skripty panelu i aktualizace tabletu. Windows a Discord jen napodobuje, takže na PC nic nezmáčkne.
+Po každém nahrání na GitHub se navíc v čistém Ubuntu 22.04 a 24.04 opravdu nainstaluje systém tabletu, zkusí se nová i vadná verze
+a návrat ke staré.
+
+## Kde co je
+
+- `server.js` jen spouští, celý server je v `lib/` a cesty, na které odpovídá, v `lib/routes/`.
+- `helper.ps1` dělá všechno, co potřebuje Windows: zvuk, myš, klávesy, okna.
+- `public/` jsou stránky, `public/js/` jejich skripty (`panel.js` pro tablet, `editor.js` pro úpravy na PC).
+- `dashboard-os/` je samostatný systém pro tablet.
 
 ## Samostatný systém na tabletu
 
@@ -90,8 +128,7 @@ Jak z tabletu udělat zařízení jen na dashboard (vedle Windows): [dashboard-o
 - Potřebuje Node.js. Nic dalšího se neinstaluje.
 - Údaje o grafice fungují jen s kartou NVIDIA. Teplotu procesoru Windows bez ovladače navíc neprozradí.
 - Zkratky nedojdou do programů spuštěných jako správce.
-- Spojení není šifrované, používej ho jen v domácí síti. Z internetu se panel připojit nenechá.
 - Přihlášení k Discordu je v `data/discord.json`. Složku `data` nikam nenahrávej (Git ji vynechává).
 - Počasí je z Open-Meteo. Dokud si nevybereš město, nikam se nic neposílá.
 - Baterku tabletu posílá jen samostatný systém (viz výš), z Windows na tabletu ne.
-- Tlačítka a domovská obrazovka jsou v `data/config.json`, nastavení v `data/settings.json`, vlastní obrázky v `data/images`. Smazáním `data/pairing.json` a restartem odpojíš všechny tablety.
+- Tlačítka a domovská obrazovka jsou v `data/config.json`, nastavení v `data/settings.json`, vlastní obrázky v `data/images`.

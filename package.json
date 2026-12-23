@@ -1,0 +1,10 @@
+{
+  "name": "panel-pro-tablet",
+  "private": true,
+  "description": "Dotykový panel na tabletu, který ovládá PC",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "sign": "node dashboard-os/sign.js"
+  }
+}

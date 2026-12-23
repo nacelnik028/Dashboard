@@ -1,7 +1,10 @@
-'use strict';
 // Notifications from the PC: banners that slide in, the list behind the bell and the card on the home screen.
+import { $, el, svg } from './dom.js';
+import { S, on } from './state.js';
+import { wake } from './quiet.js';
+
 let notes = { access: true, list: [] }, unread = new Set();
-const clock2 = (at) => {
+const noticeTime = (at) => {
   const d = new Date(at), time = d.toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' }) + ' ' + time;
 };
@@ -14,7 +17,7 @@ function noticeIcon(n) {
   return box;
 }
 function noticeCard(n, tag = 'div') {
-  const head = el('span', 'nhead', el('span', 'napp', n.name), el('time', '', clock2(n.at)));
+  const head = el('span', 'nhead', el('span', 'napp', n.name), el('time', '', noticeTime(n.at)));
   const body = el('span', 'nbody', head);
   if (n.title) body.append(el('strong', '', n.title));
   if (n.text) body.append(el('span', 'ntext', n.text));
@@ -45,10 +48,10 @@ function gotNotices({ fresh, ...view }) {
 }
 function paintNotices() {
   if ($('noticeList').open) unread.clear();
-  $('openNotices').hidden = settings?.notify === 'off';
+  $('openNotices').hidden = S.settings?.notify === 'off';
   $('openNotices').classList.toggle('badge', unread.size > 0);
   $('openNotices').setAttribute('aria-label', unread.size ? `Oznámení z PC, nových: ${unread.size}` : 'Oznámení z PC');
-  const none = settings?.notify === 'off' ? 'Oznámení jsou vypnutá v nastavení.' : notes.access ? 'Žádná oznámení.' : 'Windows panelu oznámení neukážou. Povol to na PC v Nastavení, Soukromí a zabezpečení, Oznámení.';
+  const none = S.settings?.notify === 'off' ? 'Oznámení jsou vypnutá v nastavení.' : notes.access ? 'Žádná oznámení.' : 'Windows panelu oznámení neukážou. Povol to na PC v Nastavení, Soukromí a zabezpečení, Oznámení.';
   if ($('noticeList').open) $('noticeItems').replaceChildren(...(notes.list.length ? notes.list.map((n) => noticeCard(n)) : [el('p', 'hint', none)]));
   if (!$('recent').classList.contains('gone')) $('recent').replaceChildren(...(notes.list.length ? notes.list.slice(0, 6).map((n) => noticeCard(n, 'span')) : [el('p', 'hint', none)]));
 }
@@ -58,3 +61,6 @@ function openNotices() {
   paintNotices();
 }
 $('openNotices').onclick = $('recent').onclick = openNotices;
+on('notices', gotNotices);
+on('settings', paintNotices);
+on('config', paintNotices);

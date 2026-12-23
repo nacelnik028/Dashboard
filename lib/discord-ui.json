@@ -1,0 +1,9 @@
+{
+  "callButton": ["buttonColor_"],
+  "wideCallButton": ["fullWidth_"],
+  "shareNames": ["share your screen", "sdílet obrazovku", "sdílet tvou obrazovku", "sdílet svou obrazovku", "zdieľať obrazovku", "bildschirm übertragen", "partager votre écran"],
+  "shareMenu": ["manage-streams-share-your-screen"],
+  "thing": ["source_"],
+  "tab": ["segmentedControlOption_"],
+  "openTab": ["pillItemSelected_"]
+}

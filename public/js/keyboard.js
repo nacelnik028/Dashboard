@@ -1,5 +1,7 @@
-'use strict';
 // On-screen keyboard for a tablet that has none of its own.
+import { $, el } from './dom.js';
+import { S } from './state.js';
+
 const OSK_ROWS = {
   letters: [
     ['ě', 'š', 'č', 'ř', 'ž', 'ý', 'á', 'í', 'é', 'ú', 'ů'],
@@ -21,7 +23,7 @@ let oskLayer = 'letters', oskShift = false, oskField = null, lastPointer = '';
 
 addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, true);
 const oskWanted = () => {
-  const mode = typeof settings === 'object' && settings ? settings.keyboard : 'auto';
+  const mode = S.settings?.keyboard || 'auto';
   if (mode !== 'auto') return mode === 'on';
   return lastPointer === 'touch' && /X11|Linux x86/.test(navigator.userAgent);
 };

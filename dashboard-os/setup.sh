@@ -2,10 +2,16 @@
 # Předělá nainstalovaný Debian nebo Ubuntu na systém, který po zapnutí ukáže jen dashboard.
 #   sudo bash setup.sh ADRESA_PC     zapne dashboard
 #   sudo bash setup.sh --undo        vrátí běžnou plochu
-# Po každém zapnutí si tablet sám zkontroluje tenhle soubor na GitHubu a novou verzi spustí s --update.
+# Po každém zapnutí si tablet sám zkontroluje tenhle soubor na GitHubu a novější podepsanou verzi spustí s --update.
+# Po každé změně: node dashboard-os/sign.js. Zvedne číslo verze a na poslední řádek dá podpis, bez něj tablet verzi nevezme.
 set -euo pipefail
 
+RELEASE=2026122303
 SOURCE=https://raw.githubusercontent.com/nacelnik028/Dashboard/main/dashboard-os/setup.sh
+RELEASE_KEY='-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvFSUd0PKKDkMfCLJ/VkLcH596tFV
+6co8WiLPjrxmqc3uugof6TqFLdIih3aW4BPaOfefitQx5jMJDSb8Nc9VRw==
+-----END PUBLIC KEY-----'
 
 die() { echo "Chyba: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "spusť to přes sudo."
@@ -34,11 +40,13 @@ if [ "${1:-}" = --update ]; then UPDATE=1; else PC="${1:-${PC:-}}"; fi
 [[ "${PC:-}" =~ ^[A-Za-z0-9.-]+$ ]] || die "napiš adresu PC, třeba: sudo bash setup.sh 192.168.1.20"
 if grep -qwE 'boot=(live|casper)' /proc/cmdline; then die "tohle je zkušební systém z USB. Skript patří až do nainstalovaného systému."; fi
 if [ -z "$UPDATE" ]; then
-if command -v curl >/dev/null; then probe=(curl -fsS -o /dev/null --max-time 5); else probe=(wget -q -O /dev/null -T 5 -t 1); fi
-"${probe[@]}" "http://$PC:8420/icon.svg" || die "panel na $PC neodpovídá. Běží na PC start.cmd?"
+# Certifikát panelu nikdo cizí neověřuje. Že je to správné PC, se pozná až podle otisku jeho klíče.
+if command -v curl >/dev/null; then probe=(curl -fsSk -o /dev/null --max-time 5); else probe=(wget -q --no-check-certificate -O /dev/null -T 5 -t 1); fi
+"${probe[@]}" "https://$PC:8420/icon.svg" || die "panel na $PC neodpovídá. Běží na PC start.cmd?"
 fi
 
-pkgs=(cage curl python3 brightnessctl os-prober libpam-systemd fonts-roboto-unhinted fonts-noto-color-emoji)
+# Starší cage se bez Xwaylandu vůbec nespustí, i když ho dashboard nepoužívá.
+pkgs=(cage xwayland curl openssl procps python3 brightnessctl os-prober libpam-systemd fonts-roboto-unhinted fonts-noto-color-emoji)
 [ "$ID" = debian ] && pkgs+=(chromium network-manager)
 # Při aktualizaci se balíčky řeší, jen když nějaký chybí.
 if [ -z "$UPDATE" ] || ! dpkg -s "${pkgs[@]}" >/dev/null 2>&1; then
@@ -63,6 +71,19 @@ fi
 command -v "$BROWSER" >/dev/null || die "prohlížeč se nenainstaloval."
 
 if [ -z "$UPDATE" ]; then
+echo "== Klíč počítače"
+KEY="$(openssl s_client -connect "$PC:8420" </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64 || true)"
+# Otisk prázdného vstupu znamená, že PC klíč neposlalo.
+case "$KEY" in ''|47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=) die "nepodařilo se zjistit klíč PC." ;; esac
+code="$(base64 -d <<<"$KEY" | od -An -tx1 | tr -d ' \n' | cut -c1-16 | tr a-f A-F)"
+echo "Otisk PC:  ${code:0:4} ${code:4:4} ${code:8:4} ${code:12:4}"
+if [ -n "${2:-}" ]; then
+  [ "$(tr -d ' ' <<<"$2" | tr a-f A-F)" = "$code" ] || die "otisk nesedí s tím, co je v okně na PC."
+else
+  read -rp "Je stejný jako v okně panelu na PC? [a/n] " same </dev/tty
+  [[ "$same" =~ ^[aA] ]] || die "otisk nesedí, někdo se možná vydává za tvoje PC. Zkontroluj adresu."
+fi
+
 echo "== Wi-Fi"
 # Heslo uložené jen pro přihlášeného uživatele by bez přihlášení nefungovalo.
 if command -v nmcli >/dev/null; then
@@ -86,6 +107,8 @@ for g in video render input; do getent group "$g" >/dev/null && usermod -aG "$g"
 cat > /etc/dashboard.conf <<CONF
 # Adresa PC, na kterém běží panel
 PC=$PC
+# Podle čeho tablet pozná, že mluví s tímhle PC. Prázdné: zapamatuje si první PC, které na té adrese odpoví.
+KEY=${KEY:-}
 # Zvětšení obrazu (1.5 sedí na 12" displej 1920x1280)
 SCALE=${SCALE:-1.5}
 # Jas v procentech, když PC běží a když je vypnuté
@@ -97,7 +120,7 @@ CONF
 install -d /usr/local/share/dashboard
 # Stejné písmo jako panel. Když PC zrovna neběží, stačí Roboto.
 font=/usr/local/share/dashboard/Geist.ttf
-[ -s "$font" ] || { curl -fsS --max-time 10 -o "$font.new" "http://$PC:8420/fonts/Geist.ttf" && mv "$font.new" "$font"; } || rm -f "$font.new"
+[ -s "$font" ] || { [ -n "${KEY:-}" ] && curl -fsSk --pinnedpubkey "sha256//$KEY" --max-time 10 -o "$font.new" "https://$PC:8420/fonts/Geist.ttf" && mv "$font.new" "$font"; } || rm -f "$font.new"
 cat > /usr/local/share/dashboard/wait.html <<'HTML'
 <!DOCTYPE html>
 <html lang="cs"><meta charset="utf-8"><title>Dashboard</title>
@@ -115,33 +138,47 @@ p::first-letter{text-transform:uppercase}
 const $=i=>document.getElementById(i),f=()=>{
   const n=new Date(),k=n.getHours()*60+n.getMinutes();
   $('t').textContent=n.toLocaleTimeString('cs-CZ',{hour:'numeric',minute:'2-digit'});
-  $('d').textContent=n.toLocaleDateString('cs-CZ',{weekday:'long',day:'numeric',month:'long'})+', PC je vypnuté';
+  $('d').textContent=n.toLocaleDateString('cs-CZ',{weekday:'long',day:'numeric',month:'long'})+(location.hash?', PC se hlásí jiným klíčem. Spusť znovu setup.sh.':', PC je vypnuté');
   $('m').style.transform=`translate(${Math.sin(k/7)*3}vw,${Math.cos(k/11)*4}vh)`;
 };
 f();setInterval(f,1000);
 </script></html>
 HTML
 
-# Přes .new a mv: běžící skript se nesmí přepsat pod rukama.
+# Přes .new a mv: běžící skript se nesmí přepsat pod rukama. A nikdy ne skriptem, který nejde ani přečíst.
+place() { bash -n "$1.new" || die "$1 je poškozený."; chmod 755 "$1.new"; mv "$1.new" "$1"; }
 cat > /usr/local/bin/dashboard-session.new <<'SESSION'
 #!/bin/bash
 # Běží uvnitř cage: dokud PC neodpovídá, ukazuje hodiny, pak otevře panel.
 . /etc/dashboard.conf
-url="http://$PC:8420/"
+url="https://$PC:8420/"
+# Bez klíče z instalace si tablet zapamatuje ten, se kterým se PC ozve poprvé.
+if [ -z "${KEY:-}" ]; then
+  KEY="$(cat "$HOME/pc-key" 2>/dev/null || true)"
+fi
+learn() {
+  [ -z "$KEY" ] || return 0
+  KEY="$(openssl s_client -connect "$PC:8420" </dev/null 2>/dev/null | openssl x509 -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary | base64)"
+  # Otisk prázdného vstupu znamená, že PC neodpovědělo.
+  if [ "$KEY" = 47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU= ]; then KEY=; return 1; fi
+  echo "$KEY" > "$HOME/pc-key"
+}
 flags=(--ozone-platform=wayland --kiosk --no-first-run --noerrdialogs --disable-infobars
   --hide-crash-restore-bubble --password-store=basic --disable-pinch --overscroll-history-navigation=0
-  --user-data-dir="$HOME/chromium")
+  --user-data-dir="$HOME/chromium" --autoplay-policy=no-user-gesture-required --test-type)
 pid=
-up()   { curl -fsS -o /dev/null --max-time 2 "${url}icon.svg"; }
-version="$(sha256sum /usr/local/share/dashboard/setup.sh 2>/dev/null | cut -c1-12)"
-# Prohlížeč přes nešifrované spojení baterii neprozradí, tak ji panelu hlásí systém.
+ask()  { curl -fsSk --pinnedpubkey "sha256//$KEY" -o /dev/null --max-time 2 "$@"; }
+# Skončí s 90, když na adrese odpovídá počítač s jiným klíčem.
+up()   { learn && ask "${url}icon.svg"; }
+# Baterii a verzi panelu hlásí systém, prohlížeč o verzi nic neví.
 battery() {
-  local b state on
+  local b state on version
+  version="$(sha256sum /usr/local/share/dashboard/setup.sh 2>/dev/null | cut -c1-12)"
   for b in /sys/class/power_supply/BAT*; do
     [ -r "$b/capacity" ] || continue
     state="$(cat "$b/status" 2>/dev/null || true)"
     on=true; [ "$state" = Discharging ] && on=false
-    curl -fsS -o /dev/null --max-time 2 -H 'X-Deck: 1' -H 'Content-Type: application/json' \
+    ask -H 'X-Deck: 1' -H 'Content-Type: application/json' \
       -d "{\"battery\":$(cat "$b/capacity"),\"charging\":$on,\"version\":\"$version\"}" "${url}api/tablet" 2>/dev/null || true
     return 0
   done
@@ -163,15 +200,18 @@ with open(path + ".new", "w", encoding="utf-8") as f: json.dump(data, f)
 os.replace(path + ".new", path)
 PY
 }
-show() { prefs; "$BROWSER" "${flags[@]}" --app="$1" & pid=$!; }
+# Certifikát PC platí jen díky otisku klíče, jiný počítač na stejné adrese prohlížeč odmítne.
+show() { prefs; "$BROWSER" "${flags[@]}" --ignore-certificate-errors-spki-list="$KEY" --app="$1" & pid=$!; }
 hide() { [ -z "$pid" ] || { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; pid=; }; }
 trap hide EXIT
 trap 'exit 0' TERM INT
 
 while true; do
   glow "${BRIGHTNESS:-80}"
-  if ! up; then
-    show file:///usr/local/share/dashboard/wait.html
+  up; got=$?
+  if [ "$got" -ne 0 ]; then
+    why=; [ "$got" -eq 90 ] && why='#klic'
+    show "file:///usr/local/share/dashboard/wait.html$why"
     n=0
     until up; do
       kill -0 "$pid" 2>/dev/null || break
@@ -185,28 +225,73 @@ while true; do
   fi
   battery
   show "$url"
-  # Panel sám hlásí výpadek PC. Po dvou minutách bez odpovědi přejdi na hodiny.
+  # Panel zůstává otevřený i bez PC: ukáže hodiny a doběhne v něm časovač. Tady se jen po dvou minutách ztlumí jas.
   miss=0
-  while kill -0 "$pid" 2>/dev/null && [ "$miss" -lt 12 ]; do
+  while kill -0 "$pid" 2>/dev/null; do
     sleep 10
-    if up; then miss=0; battery; else miss=$((miss + 1)); fi
+    if up; then
+      [ "$miss" -lt 12 ] || glow "${BRIGHTNESS:-80}"
+      miss=0
+      battery
+    else
+      miss=$((miss + 1))
+      [ "$miss" -ne 12 ] || glow "${BRIGHTNESS_IDLE:-4}"
+    fi
   done
   hide
   sleep 1
 done
 SESSION
-chmod 755 /usr/local/bin/dashboard-session.new
-mv /usr/local/bin/dashboard-session.new /usr/local/bin/dashboard-session
+place /usr/local/bin/dashboard-session
 
+echo "$RELEASE_KEY" > /usr/local/share/dashboard/release.pem
 cat > /usr/local/sbin/dashboard-update.new <<UPDATER
 #!/bin/bash
-# Po zapnutí se podívá na GitHub. Když je tam jiná verze setup.sh, nainstaluje ji.
+# Po zapnutí se podívá na GitHub. Novější podepsanou verzi setup.sh zkusí, a když s ní panel neběží, vrátí se k té staré.
+#   sudo dashboard-update --back     vrátí předchozí verzi ručně a tuhle už znovu nenainstaluje
 url=$SOURCE
-have=/usr/local/share/dashboard/setup.sh
 UPDATER
 cat >> /usr/local/sbin/dashboard-update.new <<'UPDATER'
-new="$(mktemp)"
-trap 'rm -f "$new"' EXIT
+share="${DASHBOARD_SHARE:-/usr/local/share/dashboard}"
+have="$share/setup.sh"      # verze, se kterou panel běží
+old="$share/setup.old.sh"   # verze před ní
+trial="$share/trial"        # existuje, dokud se nová verze zkouší
+tries="$share/tries"        # otisky verzí, které se už zkoušely
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+new="$work/setup.sh"
+
+version() { local v; v="$(sed -n 's/^RELEASE=\([0-9]\{1,12\}\)$/\1/p' "$1" | head -n 1)"; echo "${v:-0}"; }
+sum()     { sha256sum "$1" | cut -d' ' -f1; }
+back()    { bash "$have" --update && rm -f "$trial" && echo "Běží zase poslední verze, se kterou panel fungoval."; }
+# Panel musí vydržet půl minuty se spuštěným prohlížečem a bez jediného restartu.
+works() {
+  local n=0 was= now
+  for _ in $(seq 24); do
+    sleep 5
+    now="$(systemctl show -p ActiveState -p NRestarts dashboard.service 2>/dev/null)"
+    if [[ "$now" == *ActiveState=active* ]] && [ "$now" = "$was" ] && pgrep -u dashboard -f -- --kiosk >/dev/null; then n=$((n + 1)); else n=0; fi
+    was="$now"
+    [ "$n" -lt 6 ] || return 0
+  done
+  return 1
+}
+
+if [ "${1:-}" = --back ]; then
+  [ -s "$old" ] || { echo "Předchozí verze tu není."; exit 1; }
+  for _ in 1 2 3; do sum "$have" >> "$tries"; done
+  cp "$old" "$new"
+  DASHBOARD_TRIAL=1 bash "$new" --update || exit 1
+  mv "$old" "$have"
+  echo "Hotovo, běží předchozí verze."
+  exit 0
+fi
+
+# Minulá zkouška neskončila: tablet se při ní vypnul, nebo s novou verzí nenaběhl.
+if [ -e "$trial" ]; then echo "Nová verze se minule nerozběhla."; back || exit 1; fi
+# V běžné ploše panel neběží, takže by nešlo poznat, jestli s novou verzí funguje.
+if grep -qs 'systemd.unit=graphical.target' "${DASHBOARD_CMDLINE:-/proc/cmdline}"; then echo "Běží běžná plocha, aktualizace počká."; exit 0; fi
+
 got=
 for _ in $(seq 30); do
   curl -fsSL --proto '=https' --max-time 20 -o "$new" "$url" && { got=1; break; }
@@ -215,12 +300,30 @@ for _ in $(seq 30); do
 done
 [ -n "$got" ] || { echo "Z GitHubu nejde stáhnout verze, zkusím to při dalším zapnutí."; exit 0; }
 cmp -s "$new" "$have" && { echo "Systém tabletu je aktuální."; exit 0; }
-if [ "$(head -n 1 "$new")" != '#!/bin/bash' ] || ! bash -n "$new"; then echo "Stažený soubor je poškozený, nechávám starou verzi."; exit 1; fi
-echo "Instaluju novou verzi z GitHubu."
-bash "$new" --update
+
+# Podpis je na posledním řádku a platí pro všechno před ním. Klíč k němu na GitHubu není.
+head -n -1 "$new" > "$work/body"
+tail -n 1 "$new" | sed -n 's/^# podpis: //p' | base64 -d > "$work/sig" 2>/dev/null
+if ! openssl dgst -sha256 -verify "$share/release.pem" -signature "$work/sig" "$work/body" >/dev/null 2>&1; then echo "Stažená verze nemá platný podpis, nechávám starou."; exit 1; fi
+if [ "$(version "$new")" -le "$(version "$have")" ]; then echo "Na GitHubu není nic novějšího."; exit 0; fi
+if [ "$(grep -cs "^$(sum "$new")$" "$tries")" -ge 3 ] 2>/dev/null; then echo "Tahle verze tu nefunguje, čekám na další."; exit 0; fi
+
+echo "Zkouším verzi $(version "$new")."
+sum "$new" >> "$tries"
+touch "$trial"
+sync
+if DASHBOARD_TRIAL=1 bash "$new" --update && works; then
+  cp "$have" "$old"
+  cp "$new" "$have.new" && mv "$have.new" "$have"
+  rm -f "$trial"
+  echo "Hotovo, nová verze funguje."
+else
+  echo "S novou verzí panel neběží."
+  back
+  exit 1
+fi
 UPDATER
-chmod 755 /usr/local/sbin/dashboard-update.new
-mv /usr/local/sbin/dashboard-update.new /usr/local/sbin/dashboard-update
+place /usr/local/sbin/dashboard-update
 cat > /etc/systemd/system/dashboard-update.service <<'UNIT'
 [Unit]
 Description=Aktualizace dashboardu z GitHubu
@@ -317,13 +420,15 @@ fi
 
 systemctl daemon-reload
 systemctl enable dashboard-update.service
-# Až tady: kdyby instalace selhala, zkusí se při dalším zapnutí znovu.
-cp "$0" /usr/local/share/dashboard/setup.sh.new
-chmod 644 /usr/local/share/dashboard/setup.sh.new
-mv /usr/local/share/dashboard/setup.sh.new /usr/local/share/dashboard/setup.sh
+# Až tady: kdyby instalace selhala, zkusí se při dalším zapnutí znovu. Verzi na zkoušku si uloží až dashboard-update, když funguje.
+if [ -z "${DASHBOARD_TRIAL:-}" ] && ! cmp -s "$0" /usr/local/share/dashboard/setup.sh; then
+  cp "$0" /usr/local/share/dashboard/setup.sh.new
+  chmod 644 /usr/local/share/dashboard/setup.sh.new
+  mv /usr/local/share/dashboard/setup.sh.new /usr/local/share/dashboard/setup.sh
+fi
 if [ -n "$UPDATE" ]; then
   systemctl try-restart dashboard.service
-  echo "Hotovo, nová verze běží."
+  echo "Verze $RELEASE je nainstalovaná."
   exit 0
 fi
 systemctl disable getty@tty1.service
@@ -332,3 +437,4 @@ systemctl set-default dashboard.target
 echo
 echo "Hotovo. Po restartu naběhne rovnou dashboard:  sudo reboot"
 echo "Běžnou plochu vybereš v nabídce při startu (Bezna plocha). Natrvalo ji vrátí  sudo bash setup.sh --undo"
+# podpis: MEQCIBXwErfmBYSzAdUzgi1VFyftIg3cQg2RZV6sAMYTc+lCAiA8CluiV3P0da536hJztckSTbjxnSOEeganXgJqT6dUIg==

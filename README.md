@@ -39,6 +39,8 @@ Hry ze Steamu mají na tlačítku obal z knihovny Steamu. Přepnout na ikonu neb
 Ťukni na **Upravit** a pak na tlačítko, které chceš změnit. Přetažením ho přesuneš. Ťuknutím na název otevřené stránky ji
 přejmenuješ nebo smažeš.
 
+Ťuknutím vedle okna se změny uloží a okno se zavře, zahodíš je tlačítkem **Zrušit**. Úpravy ukončíš ťuknutím mimo tlačítka.
+
 Tlačítko umí spustit aplikaci, otevřít web, stisknout klávesovou zkratku, napsat text, připojit se do hovoru, pustit zvuk
 ze soundboardu, spustit jednu z připravených funkcí nebo víc tlačítek po sobě.
 

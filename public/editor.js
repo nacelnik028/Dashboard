@@ -225,7 +225,8 @@ function saveDraft() {
   }, 'key' + id).then(() => { if (editing === id && findButton(id)) { fresh = false; $('keyRemove').hidden = $('keyCopy').hidden = false; } });
 }
 $('addKey').onclick = () => openKey(page, null);
-$('keyDone').onclick = closeKey;
+// Everything is saved on the way, so a click anywhere beside the form just closes it.
+addEventListener('pointerdown', (e) => { if (editing && !e.target.closest('.inspector, #undo, dialog')) closeKey(); });
 $('keyRemove').onclick = () => {
   const id = editing;
   clearTimeout(draftWait);
@@ -264,6 +265,7 @@ addEventListener('message', async (e) => {
   if (m.pick === 'widget') { show('home'); flash($('widgetList'), m.id); }
   if (m.pick === 'rail') { show('home'); flash($('railList'), m.id); }
   if (m.pick === 'settings') show('settings');
+  if (m.pick === 'nothing') closeKey();
 });
 
 // ---------- Start and staying up to date ----------

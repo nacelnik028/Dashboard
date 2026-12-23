@@ -128,6 +128,23 @@ function sure(title, text, yes) {
   return new Promise((done) => d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }));
 }
 
+// ---------- Leaving a dialog ----------
+// A tap beside a dialog closes it. A dialog with something to save puts its own way of leaving here.
+const leave = {};
+for (const d of document.querySelectorAll('dialog')) {
+  // The tap has to start beside it too: selecting text may end there, and so may the tap that opened the dialog.
+  let beside = false;
+  d.addEventListener('pointerdown', (e) => {
+    const r = d.getBoundingClientRect();
+    beside = e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  });
+  d.addEventListener('click', (e) => {
+    if (!beside || e.target !== d) return;
+    beside = false;
+    if (leave[d.id]) leave[d.id](); else d.close();
+  });
+}
+
 // ---------- Slider ----------
 // Dragging moves the value from where it was, so a careless touch never jumps to full volume. A tap still sets it.
 function slider(box, { max = 100, step = 1, vertical = false, onInput, onDone, text = (v) => v + ' %' }) {

@@ -105,8 +105,8 @@ function renderTabs() {
     list.push(t);
   }
   $('tabs').replaceChildren(...list);
-  $('editText').textContent = editing ? 'Hotovo' : 'Upravit';
   $('edit').classList.toggle('on', editing);
+  $('edit').setAttribute('aria-pressed', editing);
 }
 function showPage(i, smooth = true) {
   page = Math.max(0, Math.min(i, config.pages.length - 1));
@@ -200,6 +200,11 @@ function paintKeys() {
 }
 
 $('edit').onclick = () => { editing = !editing; render(); };
+// A tap beside the tiles ends the editing. A tile dragged with a mouse ends in a click there too, so the start counts as well.
+const onTiles = (e) => !!e.target.closest?.('.key, #tabs button, #edit');
+let besideTiles = false;
+addEventListener('pointerdown', (e) => { besideTiles = !onTiles(e); }, true);
+$('deck').addEventListener('click', (e) => { if (editing && !studio && besideTiles && !onTiles(e)) { editing = false; render(); } });
 async function save(next) {
   const before = config;
   config = await api('PUT', '/api/config', next);
@@ -277,7 +282,7 @@ $('pager').addEventListener('pointerup', dropKey);
 $('pager').addEventListener('pointercancel', dropKey);
 
 // ---------- Button editor ----------
-let current = -1;
+let current = -1, untouched = '';
 function editButton(i) {
   if (studio) return tellEditor({ pick: 'button', page, id: config.pages[page].buttons[i]?.id || null });
   current = i;
@@ -287,8 +292,10 @@ function editButton(i) {
   $('remove').hidden = i < 0;
   $('editor').showModal();
   showType();
+  untouched = JSON.stringify(draft);
 }
 $('cancel').onclick = () => $('editor').close();
+leave.editor = () => { if (JSON.stringify(draft) === untouched) $('editor').close(); else $('editForm').requestSubmit(); };
 $('editForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   let b;
@@ -315,6 +322,7 @@ function editPage(i) {
   $('pageEditor').showModal();
 }
 $('pageCancel').onclick = () => $('pageEditor').close();
+leave.pageEditor = () => { if ($('pName').value.trim() === (config.pages[currentPage]?.name ?? '')) $('pageEditor').close(); else $('pageForm').requestSubmit(); };
 async function changePage(fn) {
   const next = copy();
   const to = fn(next.pages);
@@ -519,7 +527,6 @@ $('openSettings').onclick = () => {
   $('settings').showModal();
   listNoticeApps().catch(fail);
 };
-$('settingsClose').onclick = () => $('settings').close();
 // Enter in a search field must not close the dialog.
 for (const id of ['settings', 'editor']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.type === 'search') e.preventDefault(); });
 
@@ -573,13 +580,13 @@ if (studio) {
   for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'focusin']) {
     addEventListener(t, (e) => {
       const at = e.target;
-      if (at.closest?.('#pager, #tabs, #pair, #banners')) return;
+      if (at.closest?.('#pair, #banners') || (at.closest?.('#pager, #tabs') && (t !== 'click' || !besideTiles || onTiles(e)))) return;
       e.stopImmediatePropagation();
       if (t === 'focusin') return at.blur?.();
       if (t !== 'keydown') e.preventDefault();
       if (t !== 'click') return;
       const card = at.closest?.('[data-widget]'), nav = at.closest?.('[data-go]');
-      if (card) tellEditor({ pick: 'widget', id: card.dataset.widget }); else if (nav) tellEditor({ pick: 'rail', id: nav.dataset.go }); else if (at.closest?.('#openSettings')) tellEditor({ pick: 'settings' });
+      if (card) tellEditor({ pick: 'widget', id: card.dataset.widget }); else if (nav) tellEditor({ pick: 'rail', id: nav.dataset.go }); else if (at.closest?.('#openSettings')) tellEditor({ pick: 'settings' }); else tellEditor({ pick: 'nothing' });
     }, true);
   }
   let chosen = null;

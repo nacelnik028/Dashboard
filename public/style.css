@@ -464,6 +464,7 @@ input:focus, textarea:focus, select:focus { outline: 0; box-shadow: inset 0 0 0 
 select option { background: var(--sheet); }
 dialog { margin: auto; width: min(620px, 95vw); max-height: calc(100dvh - 32px); border: 0; border-radius: 34px; background: linear-gradient(160deg, oklch(from var(--c1) .31 min(c, .06) h), var(--sheet) 55%); color: var(--text); padding: 28px; box-shadow: var(--edge), 0 40px 90px rgb(0 0 0 / .6); overflow-y: auto; scrollbar-width: none; }
 dialog.wide { width: min(1020px, 96vw); }
+dialog:focus { outline: 0; }
 dialog[open] { animation: appear .22s ease-out; }
 dialog::backdrop { background: rgb(4 6 10 / .66); }
 :where(dialog form, .inspector section) { display: grid; gap: 18px; }

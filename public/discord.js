@@ -369,6 +369,5 @@ function initDiscord() {
     const m = dc.channel?.members.find((x) => x.id === talkingTo);
     if (m) tell('/api/discord/user', { user: m.id, silenced: !m.silenced });
   };
-  $('personClose').onclick = () => $('person').close();
   $('person').addEventListener('close', () => { talkingTo = null; });
 }

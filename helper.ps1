@@ -8,7 +8,7 @@ $reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf
 $writer = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8)
 $writer.AutoFlush = $true
 
-Add-Type -ReferencedAssemblies System.Drawing, System.Core -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing, System.Core, Accessibility, UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -19,6 +19,7 @@ using System.IO;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Automation;
 
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
 class MMDeviceEnumeratorCom { }
@@ -154,6 +155,12 @@ public static class Deck {
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] struct PLACEMENT { public int Size, Flags, Show; public POINT Min, Max; public RECT Normal; }
   [DllImport("user32.dll")] static extern bool EnumWindows(WindowProc each, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, WindowProc each, IntPtr p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+  [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid g, [MarshalAs(UnmanagedType.Interface)] out object o);
+  [DllImport("oleacc.dll")] static extern int AccessibleChildren(Accessibility.IAccessible a, int from, int n, [Out] object[] c, out int got);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -357,37 +364,165 @@ public static class Deck {
     Place(h, -2, stood.L, stood.T);
     if (above != IntPtr.Zero && IsWindow(above)) SetWindowPos(h, above, 0, 0, 0, 0, 0x13);
   }
-  public static string Picture() {
-    IntPtr h = DiscordWindow();
-    if (Away(h)) SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
-    RECT r;
-    if (IsIconic(h) || !GetClientRect(h, out r) || r.R < 50 || r.B < 50) throw new Exception("discord-hidden");
-    using (var full = new Bitmap(r.R, r.B, PixelFormat.Format24bppRgb)) {
-      using (var g = Graphics.FromImage(full)) {
-        IntPtr dc = g.GetHdc();
-        bool ok = PrintWindow(h, dc, 3);
-        g.ReleaseHdc(dc);
-        if (!ok) throw new Exception("discord-hidden");
+  // ----- What Discord offers to share -----
+  // Discord describes its controls only to a program that asks the way a screen reader does.
+  static void Wake(IntPtr h) {
+    var parts = new List<IntPtr> { h };
+    EnumChildWindows(h, delegate(IntPtr c, IntPtr p) { parts.Add(c); return true; }, IntPtr.Zero);
+    foreach (IntPtr part in parts) {
+      IntPtr r;
+      SendMessageTimeout(part, 0x3D, IntPtr.Zero, (IntPtr)1, 2, 300, out r);
+      var g = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71");
+      object o;
+      if (AccessibleObjectFromWindow(part, 0xFFFFFFFC, ref g, out o) < 0) continue;
+      for (int deep = 0; deep < 12 && o is Accessibility.IAccessible; deep++) {
+        var a = (Accessibility.IAccessible)o;
+        o = null;
+        try {
+          a.get_accName(0);
+          int n = Math.Min(a.accChildCount, 20), got;
+          if (n < 1) break;
+          var c = new object[n];
+          if (AccessibleChildren(a, 0, n, c, out got) >= 0) for (int i = 0; i < got && o == null; i++) o = c[i] as Accessibility.IAccessible;
+        } catch { }
       }
-      double k = Math.Min(1, 1600.0 / r.R);
-      int w = (int)(r.R * k), t = (int)(r.B * k);
+    }
+  }
+  static bool HasClass(AutomationElement e, string start) {
+    foreach (string c in (e.Cached.ClassName ?? "").Split(' ')) if (c.StartsWith(start, StringComparison.Ordinal)) return true;
+    return false;
+  }
+  // The choice has tabs (programs, screens, devices) and one button for each thing to share.
+  static bool Choice(IntPtr h, List<AutomationElement> tabs, List<AutomationElement> things) {
+    var want = new CacheRequest();
+    want.Add(AutomationElement.NameProperty);
+    want.Add(AutomationElement.ClassNameProperty);
+    want.Add(AutomationElement.BoundingRectangleProperty);
+    AutomationElementCollection all;
+    using (want.Activate())
+      all = AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new OrCondition(
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem)));
+    foreach (AutomationElement e in all) {
+      if (HasClass(e, "source_")) things.Add(e);
+      else if (HasClass(e, "segmentedControlOption_")) tabs.Add(e);
+    }
+    return tabs.Count > 1;
+  }
+  static IntPtr Aside() {
+    IntPtr h = DiscordWindow();
+    if (IsIconic(h)) throw new Exception("discord-hidden");
+    return h;
+  }
+  public static string Offer() {
+    IntPtr h = Aside();
+    var tabs = new List<AutomationElement>();
+    var things = new List<AutomationElement>();
+    if (!Choice(h, tabs, things)) { Wake(h); return ""; }
+    var open = new List<KeyValuePair<string, IntPtr>>();
+    EnumWindows(delegate(IntPtr w, IntPtr p) {
+      if (!IsWindowVisible(w) || IsIconic(w)) return true;
+      var t = new StringBuilder(512);
+      if (GetWindowText(w, t, 512) > 0) open.Add(new KeyValuePair<string, IntPtr>(t.ToString().Trim(), w));
+      return true;
+    }, IntPtr.Zero);
+    var b = new StringBuilder("{\"tab\":");
+    b.Append(tabs.FindIndex(delegate(AutomationElement e) { return HasClass(e, "pillItemSelected_"); })).Append(",\"things\":[");
+    for (int i = 0; i < things.Count; i++) {
+      string name = things[i].Cached.Name ?? "";
+      int at = open.FindIndex(delegate(KeyValuePair<string, IntPtr> o) { return o.Key == name.Trim(); });
+      long handle = at < 0 ? 0 : open[at].Value.ToInt64();
+      if (at >= 0) open.RemoveAt(at);
+      b.Append(i > 0 ? "," : "").Append("{\"name\":").Append(Q(name)).Append(",\"window\":").Append(handle).Append('}');
+    }
+    return b.Append("]}").ToString();
+  }
+  static void Click(IntPtr h, int x, int y) {
+    IntPtr at = Pair(x, y);
+    PostMessage(h, 0x200, IntPtr.Zero, at);
+    PostMessage(h, 0x201, (IntPtr)1, at);
+    PostMessage(h, 0x202, IntPtr.Zero, at);
+  }
+  static void Press(IntPtr h, AutomationElement e) {
+    object how;
+    if (e.TryGetCurrentPattern(InvokePattern.Pattern, out how)) { ((InvokePattern)how).Invoke(); return; }
+    if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out how)) { ((SelectionItemPattern)how).Select(); return; }
+    var r = e.Cached.BoundingRectangle;
+    var o = new POINT();
+    ClientToScreen(h, ref o);
+    Click(h, (int)(r.X + r.Width / 2) - o.X, (int)(r.Y + r.Height / 2) - o.Y);
+  }
+  public static bool OfferTab(int n) {
+    IntPtr h = Aside();
+    var tabs = new List<AutomationElement>();
+    if (!Choice(h, tabs, new List<AutomationElement>()) || n >= tabs.Count) return false;
+    Press(h, tabs[n]);
+    return true;
+  }
+  // Two windows can have the same name, so it also says which one of them.
+  public static bool OfferPress(string name, int nth) {
+    IntPtr h = Aside();
+    var things = new List<AutomationElement>();
+    if (!Choice(h, new List<AutomationElement>(), things)) return false;
+    foreach (var e in things) if (e.Cached.Name == name && nth-- == 0) { Press(h, e); return true; }
+    return false;
+  }
+  // A click beside the choice closes it.
+  public static bool OfferClose() {
+    IntPtr h = Aside();
+    var tabs = new List<AutomationElement>();
+    if (!Choice(h, tabs, new List<AutomationElement>())) return false;
+    var o = new POINT();
+    ClientToScreen(h, ref o);
+    var r = tabs[0].Cached.BoundingRectangle;
+    Click(h, Math.Max(4, ((int)r.X - o.X) / 3), (int)(r.Y + r.Height / 2) - o.Y);
+    return true;
+  }
+  static List<RECT> Screens() {
+    var all = new List<RECT>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr m, IntPtr dc, ref RECT r, IntPtr p) { all.Add(r); return true; }, IntPtr.Zero);
+    return all;
+  }
+  public static int ScreenCount() { SetThreadDpiAwarenessContext((IntPtr)(-4)); return Screens().Count; }
+  // A small picture of a window, or of the n-th screen.
+  public static string Look(long window, int screen) {
+    SetThreadDpiAwarenessContext((IntPtr)(-4));
+    IntPtr h = (IntPtr)window;
+    RECT r;
+    if (window == 0) { var all = Screens(); if (screen < 0 || screen >= all.Count) throw new Exception("no-picture"); r = all[screen]; }
+    else if (IsIconic(h) || IsHungAppWindow(h) || !GetClientRect(h, out r)) throw new Exception("no-picture");
+    int fw = r.R - r.L, fh = r.B - r.T;
+    if (fw < 20 || fh < 20) throw new Exception("no-picture");
+    using (var full = new Bitmap(fw, fh, PixelFormat.Format24bppRgb)) {
+      using (var g = Graphics.FromImage(full)) {
+        if (window == 0) g.CopyFromScreen(r.L, r.T, 0, 0, full.Size);
+        else {
+          IntPtr dc = g.GetHdc();
+          bool ok = PrintWindow(h, dc, 3);
+          g.ReleaseHdc(dc);
+          if (!ok) throw new Exception("no-picture");
+        }
+      }
+      int bright = Brightest(full);
+      if (bright < 4) throw new Exception("no-picture");
+      double k = Math.Min(1, Math.Min(560.0 / fw, 400.0 / fh));
+      int w = Math.Max(1, (int)(fw * k)), t = Math.Max(1, (int)(fh * k));
       using (var b = new Bitmap(w, t, PixelFormat.Format24bppRgb))
       using (var ms = new MemoryStream()) {
         using (var g = Graphics.FromImage(b))
         using (var look = new ImageAttributes()) {
           // On an HDR screen Windows hands the picture over darker than it looks.
-          float up = 250f / Math.Max(60, Brightest(full));
+          float up = 250f / Math.Max(60, bright);
           if (up > 1.15f) look.SetColorMatrix(new ColorMatrix(new[] {
             new[] { up, 0f, 0f, 0f, 0f }, new[] { 0f, up, 0f, 0f, 0f }, new[] { 0f, 0f, up, 0f, 0f }, new[] { 0f, 0f, 0f, 1f, 0f }, new[] { 0f, 0f, 0f, 0f, 1f } }));
           g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-          g.DrawImage(full, new Rectangle(0, 0, w, t), 0, 0, r.R, r.B, GraphicsUnit.Pixel, look);
+          g.DrawImage(full, new Rectangle(0, 0, w, t), 0, 0, fw, fh, GraphicsUnit.Pixel, look);
         }
         b.Save(ms, ImageFormat.Jpeg);
         return Convert.ToBase64String(ms.ToArray());
       }
     }
   }
-  // Texts and icons of Discord are always white somewhere, so this tells how dark the picture came out.
   static int Brightest(Bitmap b) {
     var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
     try {
@@ -404,21 +539,6 @@ public static class Deck {
   }
   static IntPtr Pair(int x, int y) { return (IntPtr)((y << 16) | (x & 0xFFFF)); }
   // Place in the window from 0 to 1; wheel other than 0 scrolls there instead of a click.
-  public static void PickTap(double fx, double fy, int wheel) {
-    IntPtr h = DiscordWindow();
-    RECT r;
-    GetClientRect(h, out r);
-    var p = new POINT { X = (int)(fx * (r.R - 1)), Y = (int)(fy * (r.B - 1)) };
-    IntPtr at = Pair(p.X, p.Y);
-    PostMessage(h, 0x200, IntPtr.Zero, at);
-    if (wheel != 0) {
-      ClientToScreen(h, ref p);
-      PostMessage(h, 0x20A, (IntPtr)(long)(uint)(wheel << 16), Pair(p.X, p.Y));
-      return;
-    }
-    PostMessage(h, 0x201, (IntPtr)1, at);
-    PostMessage(h, 0x202, IntPtr.Zero, at);
-  }
 
   static Dictionary<uint, long> lastTimes = new Dictionary<uint, long>();
   static long lastStamp = 0;
@@ -797,8 +917,12 @@ function Invoke-Request($r) {
     'drives' { return [Deck]::Drives() }
     'pickopen'  { [Deck]::PickOpen(); return $true }
     'pickclose' { [Deck]::PickClose(); return $true }
-    'picktap'   { [Deck]::PickTap([double]$r.x, [double]$r.y, [int]$r.wheel); return $true }
-    'picture'   { return [Deck]::Picture() }
+    'offer'      { return [Deck]::Offer() }
+    'offertab'   { return [Deck]::OfferTab([int]$r.n) }
+    'offerpress' { return [Deck]::OfferPress([string]$r.name, [int]$r.nth) }
+    'offerclose' { return [Deck]::OfferClose() }
+    'screens'    { return [Deck]::ScreenCount() }
+    'look'       { return [Deck]::Look([long]$r.window, [int]$r.screen) }
     'screenoff' { [Deck]::ScreenOff(); return $true }
     'sleep'  { [Deck]::Sleep(); return $true }
     'power'  { $null = [Diagnostics.Process]::Start((Join-Path $env:SystemRoot 'System32\shutdown.exe'), [string]$r.flags); return $true }

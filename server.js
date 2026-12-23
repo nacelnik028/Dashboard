@@ -57,7 +57,7 @@ function startHelper() {
   };
 }
 let reader = null, presser = null;
-const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam', 'picture']);
+const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam', 'offer', 'offertab', 'offerpress', 'offerclose', 'screens', 'look']);
 const ask = (cmd, args = {}, timeout = 15000) => (SLOW.has(cmd) ? reader : presser).ask(cmd, args, timeout);
 
 // ---------- Installed apps and icons ----------
@@ -414,35 +414,94 @@ const tabletVersion = fingerprint(() => crypto.createHash('sha256').update(fs.re
 
 // ---------- Mixer ----------
 const programs = new Map([['system', 'system']]);
-// Discord has its own window for choosing what to share. While it is being used from the panel,
-// the panel may see Discord and tap into it, at other times not.
-let picking = null;
-function nowPicking() { if (!picking) throw new Error('Výběr už skončil. Ťukni znovu na Sdílet.'); }
+// Discord lets nobody choose from outside. So its own choice opens out of sight on the PC, the panel reads
+// what it offers, shows that in its own way and then presses the same thing there.
+let picking = null, offer = [];
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(ms, test) {
+  for (const end = Date.now() + ms; ;) {
+    const found = await test();
+    if (found || Date.now() > end) return found;
+    await nap(150);
+  }
+}
+const readOffer = async () => JSON.parse((await ask('offer').catch(() => '')) || 'null');
 async function closePicker() {
   if (!picking) return;
   clearTimeout(picking);
   picking = null;
+  offer = [];
+  if (await ask('offerclose').catch(() => false)) await nap(250);
   await ask('pickclose');
 }
 async function openPicker() {
   if (discord.snapshot().sharing) throw new Error('Už sdílíš. Nejdřív sdílení vypni.');
-  clearTimeout(picking);
-  picking = setTimeout(() => closePicker().catch(() => {}), 180000);
+  await closePicker();
+  const mine = picking = setTimeout(() => closePicker().catch(() => {}), 180000);
   // Discord goes aside before it opens the choice, or it would flash on the PC. In the tray it has no window yet.
-  await ask('pickopen').catch(() => {});
+  let aside = await ask('pickopen').then(() => true, () => false);
   try {
-    await discord.toggleShare();
-    // A running game that Discord knows is shared right away, without any choice.
-    for (let i = 0; i < 8; i++) {
-      if (discord.snapshot().sharing) { await closePicker(); return { sharing: true }; }
-      await new Promise((r) => setTimeout(r, 100));
+    let refused = null, since = 0;
+    discord.toggleShare().catch((e) => { refused = e; });
+    const got = await until(9000, async () => {
+      if (refused) throw refused;
+      // A running game that Discord knows is shared right away, without any choice.
+      if (discord.snapshot().sharing || picking !== mine) return { things: [] };
+      aside ||= await ask('pickopen').then(() => true, () => false);
+      const now = await readOffer();
+      if (now) since ||= Date.now();
+      return now && (now.things.length || Date.now() - since > 1500) ? now : null;
+    });
+    if (picking !== mine) { await ask('offerclose').catch(() => {}); return { closed: true }; }
+    if (discord.snapshot().sharing) { await closePicker(); return { sharing: true }; }
+    if (!got) throw new Error('Discord nabídku neukázal. Zkus to ještě jednou.');
+    const screens = await ask('screens'), seen = new Map();
+    offer = Array.from({ length: screens }, (_, i) => ({ screen: i, name: screens > 1 ? `Obrazovka ${i + 1}` : 'Celá obrazovka' }));
+    for (const { name, window } of got.things) {
+      const nth = seen.get(name) ?? 0;
+      seen.set(name, nth + 1);
+      offer.push({ name, nth, window });
     }
+    return { offer: offer.map((o, id) => ({ id, name: o.name, screen: o.screen !== undefined })) };
   } catch (e) {
     await closePicker().catch(() => {});
     throw e;
   }
-  await ask('pickopen');
-  return { sharing: false };
+}
+function offered(id) {
+  if (!picking) throw new Error('Výběr už skončil. Ťukni znovu na Sdílet.');
+  const o = offer[id];
+  if (!o) throw new Error('Tohle už v nabídce není.');
+  return o;
+}
+async function share(o) {
+  const windows = offer.filter((x) => x.screen === undefined).map((x) => x.name), screens = offer.length - windows.length;
+  const on = () => discord.snapshot().sharing;
+  const wantTab = o.screen === undefined ? 0 : 1;
+  let before = '', target = null;
+  try {
+    // Nothing is pressed until the right tab is open and its list stands still, or something else could get shared.
+    await until(6000, async () => {
+      const now = await readOffer();
+      if (!now) return false;
+      if (now.tab !== wantTab) { before = ''; await ask('offertab', { n: wantTab }); await nap(250); return false; }
+      const names = now.things.map((t) => t.name), key = JSON.stringify(names), still = key === before;
+      before = key;
+      if (!still || !names.length) return false;
+      if (wantTab === 0) target = names.filter((n) => n === o.name).length > o.nth ? { name: o.name, nth: o.nth } : null;
+      else if (names.length === screens && !names.some((n) => windows.includes(n))) {
+        const name = names[o.screen];
+        target = { name, nth: names.slice(0, o.screen).filter((n) => n === name).length };
+      }
+      return true;
+    });
+    if (!target || !await ask('offerpress', target)) throw new Error('Tohle už Discord nenabízí. Otevři výběr znovu.');
+    if (!await until(8000, on)) throw new Error('Discord sdílení nespustil. Zkus to ještě jednou.');
+    // The choice closes by itself now; a click beside it could land on something else.
+    await until(1500, async () => !await readOffer());
+  } finally {
+    await closePicker().catch(() => {});
+  }
 }
 async function mixer() {
   const m = JSON.parse(await ask('mixer'));
@@ -793,15 +852,12 @@ async function handle(req, res) {
       return send(res, 200, { ok: true });
     }
     case 'POST /api/discord/pick': return send(res, 200, await openPicker());
-    case 'GET /api/discord/pick': {
-      nowPicking();
-      return send(res, 200, Buffer.from(await ask('picture'), 'base64'), { 'Content-Type': 'image/jpeg' });
+    case 'GET /api/discord/pick/look': {
+      const { screen = -1, window = 0 } = offered(Number(url.searchParams.get('id')));
+      return send(res, 200, Buffer.from(await ask('look', { window, screen }), 'base64'), { 'Content-Type': 'image/jpeg' });
     }
-    case 'POST /api/discord/pick/tap': {
-      const { x, y, wheel = 0 } = await readBody(req);
-      if (![x, y].every((n) => n >= 0 && n <= 1) || !Number.isInteger(wheel) || Math.abs(wheel) > 2400) return send(res, 400, { error: 'Neplatné místo.' });
-      nowPicking();
-      await ask('picktap', { x, y, wheel });
+    case 'POST /api/discord/pick/choose': {
+      await share(offered((await readBody(req)).id));
       return send(res, 200, { ok: true });
     }
     case 'POST /api/discord/pick/close': {

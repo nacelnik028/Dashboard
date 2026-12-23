@@ -26,6 +26,7 @@ const ICONS = {
   record: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>',
   taskview: '<rect x="3.5" y="5" width="11" height="8.5" rx="1.5"/><path d="M17.5 8.5h1.5A1.5 1.5 0 0 1 20.5 10v7.5A1.5 1.5 0 0 1 19 19h-8.5A1.5 1.5 0 0 1 9 17.5V16.5"/>',
   desktop: '<rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>',
+  window: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9h18M6 6.8h.01M8.5 6.8h.01"/>',
   screenoff: '<rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20M9.5 8l5 5M14.5 8l-5 5"/>',
   taskmgr: '<path d="M3 13h4l2.5-7 4 12 2.5-5H21"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',

@@ -18,17 +18,36 @@ Aby tablet nezhasínal: Nastavení → Systém → Napájení → vypnutí obraz
 - **Výkon:** grafy procesoru, grafiky a paměti, síť, disky a co nejvíc zatěžuje PC.
 - **Ovládání:** touchpad pro myš na PC, psaní do PC a často používané klávesy.
 - **Časovač:** odpočet s upozorněním a stopky.
+- **Oznámení z PC:** co přijde na PC, vyjede i na panelu. Starší najdeš pod zvonečkem.
 - **Klidový režim:** když se nikdo ničeho nedotkne, zůstanou jen hodiny a hudba.
 
-Barvy, město pro počasí, klidový režim a klávesnice na obrazovce se nastavují ozubeným kolem.
+Barvy, město pro počasí, klidový režim, oznámení a klávesnice na obrazovce se nastavují ozubeným kolem.
 
-## Úprava tlačítek
+## Úpravy na PC
+
+Když běží `start.cmd`, spusť `editor.cmd` (nebo otevři `http://localhost:8420/editor`). Poprvé opiš do náhledu PIN.
+Uprostřed je živý náhled panelu, vpravo úpravy. Všechno se ukládá samo a tablet se hned překreslí.
+
+- **Domů:** které karty jsou vedle tlačítek a v jakém pořadí, na které straně, vlastní poznámka a stránky v liště.
+- **Tlačítka:** klikni v náhledu na tlačítko, nebo ho přetáhni. Jde nahrát i vlastní obrázek.
+- **Nastavení:** stejné jako na tabletu.
+
+Hry ze Steamu mají na tlačítku obal z knihovny Steamu. Přepnout na ikonu nebo posunout výřez jde dole u tlačítka.
+
+## Úprava tlačítek na tabletu
 
 Ťukni na **Upravit** a pak na tlačítko, které chceš změnit. Přetažením ho přesuneš. Ťuknutím na název otevřené stránky ji
 přejmenuješ nebo smažeš.
 
 Tlačítko umí spustit aplikaci, otevřít web, stisknout klávesovou zkratku, napsat text, připojit se do hovoru, spustit jednu
 z připravených funkcí nebo víc tlačítek po sobě.
+
+## Oznámení
+
+Panel ukazuje oznámení, která jsou v centru oznámení Windows. V nastavení jde ukazovat jen názvy aplikací, některé aplikace
+ztlumit, nebo oznámení vypnout. Panel je nikam neukládá.
+
+Spojení s tabletem není šifrované, takže text zpráv jde domácí sítí čitelně. Komu to vadí, ať zvolí **Jen aplikace**.
 
 ## Discord
 
@@ -66,4 +85,4 @@ Jak z tabletu udělat zařízení jen na dashboard (vedle Windows): [dashboard-o
 - Přihlášení k Discordu je v `data/discord.json`. Složku `data` nikam nenahrávej (Git ji vynechává).
 - Počasí je z Open-Meteo. Dokud si nevybereš město, nikam se nic neposílá.
 - Baterku tabletu posílá jen samostatný systém (viz výš), z Windows na tabletu ne.
-- Tlačítka jsou v `data/config.json`, nastavení v `data/settings.json`. Smazáním `data/pairing.json` a restartem odpojíš všechny tablety.
+- Tlačítka a domovská obrazovka jsou v `data/config.json`, nastavení v `data/settings.json`, vlastní obrázky v `data/images`. Smazáním `data/pairing.json` a restartem odpojíš všechny tablety.

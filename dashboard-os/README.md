@@ -69,7 +69,7 @@ Pokračuj, jen když je všechno **OK** a dotyk funguje.
 
 - **Windows:** vyber je v nabídce při startu, máš na to 5 sekund. Nabídka neumí dotyk, takže je potřeba klávesnice.
 - **Vypnutí:** tlačítko napájení.
-- **Úprava tlačítek:** přímo na tabletu, panel má vlastní klávesnici na obrazovce. Jde to i na PC na `http://localhost:8420`.
+- **Úprava tlačítek:** přímo na tabletu, panel má vlastní klávesnici na obrazovce. Pohodlnější je to na PC přes `editor.cmd`.
 - **Baterka:** její stav je vidět na panelu vlevo dole.
 - **Jas, velikost, adresa PC:** `/etc/dashboard.conf`. V routeru nastav PC pevnou adresu, ať se nemění.
 - **Běžná plocha:** v nabídce při startu vyber **Bezna plocha**. Bez restartu: `Ctrl+Alt+F2`, přihlásit se, `sudo systemctl isolate graphical.target`. Natrvalo ji vrátí `sudo bash setup.sh --undo`.

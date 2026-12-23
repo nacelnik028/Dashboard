@@ -1,0 +1,73 @@
+/* Editor on the PC. Everything it shares with the panel comes from style.css. */
+.workbench { height: 100dvh; display: grid; grid-template-columns: 96px minmax(0, 1fr) clamp(430px, 31vw, 560px); gap: 14px 22px; padding: 18px 22px 18px 12px; }
+.workbench .rail { grid-row: auto; }
+.workbench .nav { padding-top: 66px; }
+.stage { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.stagehead { display: flex; align-items: center; gap: 18px; min-height: 50px; }
+.stagehead h1, .stagehead .quiet, .link svg { flex: none; white-space: nowrap; }
+.stagehead .quiet { margin-left: auto; }
+#linkText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quiet:disabled { opacity: .4; cursor: default; }
+.quiet:hover:not(:disabled), .nav button:not([aria-current]):hover { background: var(--card); }
+.link { display: flex; align-items: center; gap: 9px; color: var(--soft); }
+.link svg { font-size: 23px; }
+.link.on svg { color: var(--talk); }
+.bench { flex: 1; min-height: 0; display: grid; place-items: center; }
+.tablet { position: relative; border-radius: 26px; overflow: hidden; box-shadow: 0 0 0 9px #08090c, 0 0 0 10px rgb(255 255 255 / .16), 0 40px 80px -10px rgb(0 0 0 / .6); }
+.tablet iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 853px; border: 0; transform-origin: 0 0; }
+
+.inspector { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .25) transparent; padding: 26px; }
+.inspector section { align-content: start; gap: 24px; }
+.inspector h2 { font-size: 26px; }
+.locked .inspector section:not(#s-locked), .workbench:not(.locked) #s-locked { display: none; }
+.locked :is(#sections, #undo) { visibility: hidden; }
+.inspector textarea { line-height: 1.4; }
+.box { display: grid; gap: 22px; }
+
+.sortlist { list-style: none; padding: 0; display: grid; gap: 6px; }
+.sortlist li { display: grid; grid-template-columns: 34px 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 60px; padding: 6px 14px 6px 8px; border-radius: 20px; background: var(--card); transition: background .15s; }
+.sortlist li.off { background: rgb(255 255 255 / .03); }
+.sortlist li.off :is(.what2, .sign) { opacity: .6; }
+.sortlist li.held { background: var(--card2); box-shadow: 0 16px 30px -10px rgb(0 0 0 / .6); position: relative; z-index: 1; }
+.sortlist li.flash { box-shadow: inset 0 0 0 3px var(--accent); }
+.grip { height: 44px; display: grid; place-items: center; border-radius: 12px; font-size: 22px; color: var(--soft); cursor: grab; touch-action: none; }
+.held .grip { cursor: grabbing; }
+.off .grip { visibility: hidden; }
+.sign { font-size: 25px; color: var(--soft); }
+.what2 { display: grid; }
+.what2 b { font-weight: 580; }
+.what2 small { color: var(--soft); font-size: 14.5px; }
+.switch { position: relative; width: 58px; height: 34px; border-radius: 17px; background: rgb(255 255 255 / .16); transition: background .18s; }
+.switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 26px; height: 26px; border-radius: 50%; background: var(--text); transition: transform .18s, background .18s; }
+.switch[aria-checked=true] { background: var(--accent); }
+.switch[aria-checked=true]::after { transform: translateX(24px); background: var(--on-accent); }
+
+/* The button form in one column, in the order in which a button is made */
+.inspector .editgrid, .inspector .look, .inspector .what { display: contents; }
+.inspector .editgrid > * > * { order: 2; }
+.inspector .look > label { order: 0; }
+.inspector .what > * { order: 1; }
+.inspector .preview { display: none; }
+.inspector #fLook, .inspector .keyfoot { order: 3; }
+.keyfoot { position: sticky; bottom: -26px; margin: 0 -26px -26px; padding: 16px 26px 22px; display: grid; gap: 12px; z-index: 4; background: oklch(from var(--c1) .27 min(c, .045) h); border-radius: 0 0 26px 26px; }
+.keyfoot .error:empty { display: none; }
+.keyfoot .quiet { padding: 0 12px; }
+.inspector .types { gap: 6px 4px; grid-template-columns: repeat(4, 1fr); }
+.inspector .types span { height: 44px; }
+.inspector .swatches { grid-template-columns: repeat(10, 1fr); gap: 6px; }
+.inspector .swatches button { border-radius: 12px; }
+.inspector .emojis { grid-template-columns: repeat(9, 1fr); max-height: none; }
+.inspector .themes button { font-size: 15px; gap: 9px; }
+.inspector .themes i { width: 34px; height: 34px; border-radius: 11px; }
+.inspector .segment button { font-size: 15.5px; padding: 0 4px; }
+.inspector .solid, .inspector .soft:is(button) { height: 50px; padding: 0 22px; }
+.inspector button:not(.solid, .key):hover { filter: brightness(1.15); }
+.chip[aria-pressed=false] { color: var(--soft); }
+
+@media (max-width: 1080px) {
+  .workbench { height: auto; min-height: 100dvh; grid-template-columns: 96px minmax(0, 1fr); }
+  body:has(.workbench) { overflow: auto; }
+  .workbench .rail { grid-row: 1 / 3; position: sticky; top: 18px; align-self: start; }
+  .bench { min-height: 60vw; }
+  .inspector { overflow: visible; }
+}

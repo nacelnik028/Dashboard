@@ -442,6 +442,15 @@ public static class Deck {
   public static void ScreenOff() { PostMessage((IntPtr)0xFFFF, 0x112, (IntPtr)0xF170, (IntPtr)2); }
   public static void Sleep() { SetSuspendState(false, false, false); }
 
+  // An app without a large icon gets its small one drawn into an empty frame: then only the small one is worth showing.
+  static bool Framed(Bitmap b) {
+    int n = b.Width, edge = n / 24, from = n * 22 / 100, step = Math.Max(1, n / 64);
+    if (n < 64 || b.Height != n) return false;
+    for (int y = edge; y < n - edge; y += step)
+      for (int x = edge; x < n - edge; x += step)
+        if ((x < from || x >= n - from || y < from || y >= n - from) && b.GetPixel(x, y).A > 8) return false;
+    return true;
+  }
   public static string Icon(string path, int size) {
     var iid = typeof(IShellItemImageFactory).GUID;
     IShellItemImageFactory f;
@@ -460,6 +469,7 @@ public static class Deck {
           using (var bmp = new Bitmap(raw.Width, raw.Height, data.Stride,
                    argb ? PixelFormat.Format32bppPArgb : raw.PixelFormat, data.Scan0))
           using (var ms = new MemoryStream()) {
+            if (size > 48 && argb && Framed(bmp)) return Icon(path, 48);
             bmp.Save(ms, ImageFormat.Png);
             return Convert.ToBase64String(ms.ToArray());
           }
@@ -552,6 +562,41 @@ function Set-Position([double]$seconds) {
   if (-not (Wait-Async ($s.TryChangePlaybackPositionAsync($ticks)) ([bool]))) { throw 'no-seek' }
 }
 
+# --- Notifications in the Windows action centre ---
+$script:listener = $null
+$script:noticed = New-Object 'System.Collections.Generic.HashSet[uint32]'
+function Get-Notices([bool]$all) {
+  if (-not $asTask) { return @{ access = $false; ids = @(); fresh = @() } }
+  if (-not $script:listener) {
+    $null = [Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications.Management, ContentType = WindowsRuntime]
+    $null = [Windows.UI.Notifications.UserNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $script:listener = [Windows.UI.Notifications.Management.UserNotificationListener]::Current
+    if ([string]$script:listener.GetAccessStatus() -eq 'Unspecified') {
+      $null = Wait-Async ($script:listener.RequestAccessAsync()) ([Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus])
+    }
+  }
+  if ([string]$script:listener.GetAccessStatus() -ne 'Allowed') { return @{ access = $false; ids = @(); fresh = @() } }
+  if ($all) { $script:noticed.Clear() }
+  $list = Wait-Async ($script:listener.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)) ([System.Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]])
+  if ($null -eq $list) { throw 'notices-timeout' }
+  $ids = New-Object System.Collections.ArrayList
+  $fresh = New-Object System.Collections.ArrayList
+  foreach ($n in $list) {
+    $null = $ids.Add($n.Id)
+    # Reading a notification is slow, so each one is read only once.
+    if (-not $script:noticed.Add($n.Id)) { continue }
+    $name = ''; $app = ''
+    try { $app = [string]$n.AppInfo.AppUserModelId; $name = [string]$n.AppInfo.DisplayInfo.DisplayName } catch { }
+    $texts = @()
+    try {
+      $b = $n.Notification.Visual.GetBinding('ToastGeneric')
+      if ($b) { $texts = @($b.GetTextElements() | ForEach-Object { [string]$_.Text } | Where-Object { $_.Trim() }) }
+    } catch { }
+    $null = $fresh.Add(@{ id = $n.Id; app = $app; name = $name; texts = $texts; at = $n.CreationTime.ToUnixTimeMilliseconds() })
+  }
+  return @{ access = $true; ids = $ids; fresh = $fresh }
+}
+
 function Invoke-Request($r) {
   switch ($r.cmd) {
     'state' {
@@ -581,10 +626,12 @@ function Invoke-Request($r) {
     'sleep'  { [Deck]::Sleep(); return $true }
     'power'  { $null = [Diagnostics.Process]::Start((Join-Path $env:SystemRoot 'System32\shutdown.exe'), [string]$r.flags); return $true }
     'fileicon' { return [Deck]::Icon([string]$r.path, 128) }
+    'notices' { return (Get-Notices ([bool]$r.all)) }
+    'steam'  { return [string](Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath }
     'lock'   { [Deck]::Lock(); return $true }
     'open'   { $null = [Diagnostics.Process]::Start([string]$r.target); return $true }
     'app'    { $null = [Diagnostics.Process]::Start('explorer.exe', '"shell:AppsFolder\' + [string]$r.appId + '"'); return $true }
-    'icon'   { return [Deck]::Icon('shell:AppsFolder\' + [string]$r.appId, 128) }
+    'icon'   { return [Deck]::Icon('shell:AppsFolder\' + [string]$r.appId, 256) }
     'apps'   { return ,@(Get-StartApps | ForEach-Object { @{ name = [string]$_.Name; id = [string]$_.AppID } }) }
     default  { throw 'unknown-command' }
   }

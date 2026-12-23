@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Úpravy panelu</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/Geist.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/editor.css">
+</head>
+<body class="desk">
+<div class="sky" aria-hidden="true"></div>
+
+<div id="desk" class="workbench locked">
+  <nav class="rail" aria-label="Co chceš upravit"><div id="sections" class="nav"></div></nav>
+
+  <main class="stage">
+    <header class="stagehead">
+      <h1>Úpravy panelu</h1>
+      <span id="link" class="link"><span data-icon="tablet"></span><span id="linkText"></span></span>
+      <button id="undo" class="quiet" disabled><span data-icon="undo"></span>Vrátit změnu</button>
+    </header>
+    <div id="bench" class="bench"><div id="tablet" class="tablet"><iframe id="frame" src="/?studio" title="Náhled panelu"></iframe></div></div>
+  </main>
+
+  <aside class="card inspector">
+    <section id="s-locked"><h2>Nejdřív PIN</h2><p class="hint">Opiš do náhledu PIN z okna panelu, které běží na tomhle počítači. Podruhé už ho editor nechce.</p></section>
+
+    <section id="s-home">
+      <h2>Domovská obrazovka</h2>
+      <fieldset><legend>Co je vedle tlačítek</legend><ul id="widgetList" class="sortlist"></ul></fieldset>
+      <label id="noteField">Text poznámky<textarea id="note" rows="4" maxlength="500"></textarea></label>
+      <fieldset id="gaugeField"><legend>Co ukazuje výkon PC</legend><div id="gaugeChips" class="chips"></div></fieldset>
+      <fieldset><legend>Na které straně to je</legend><div id="sides" class="segment"></div></fieldset>
+      <fieldset><legend>Stránky v liště</legend><ul id="railList" class="sortlist"></ul></fieldset>
+    </section>
+
+    <section id="s-keys">
+      <div id="pageTabs" class="chips" role="group" aria-label="Stránky s tlačítky"></div>
+      <div id="pageBox" class="box">
+        <label>Název stránky<input id="pName" maxlength="20" autocomplete="off"></label>
+        <fieldset><legend>Tlačítek v řadě</legend><div id="cols" class="segment"></div></fieldset>
+        <p class="hint">Klikni v náhledu na tlačítko, které chceš upravit. Přetažením ho přesuneš, i na jinou stránku.</p>
+        <button id="addKey" class="solid">Přidat tlačítko</button>
+        <div class="row">
+          <button id="pageLeft" class="soft">Posunout doleva</button>
+          <button id="pageRight" class="soft">Posunout doprava</button>
+          <span class="grow"></span>
+          <button id="pageRemove" class="quiet danger">Smazat stránku</button>
+        </div>
+      </div>
+      <div id="keyBox" class="box" hidden>
+        <!-- keyform.html -->
+        <div class="keyfoot">
+          <p id="editError" class="error" role="alert"></p>
+          <div class="row">
+            <button id="keyRemove" class="quiet danger"><span data-icon="trash"></span>Smazat</button>
+            <button id="keyCopy" class="quiet"><span data-icon="copy"></span>Udělat kopii</button>
+            <span class="grow"></span>
+            <button id="keyDone" class="solid">Hotovo</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="s-settings">
+      <h2>Nastavení</h2>
+      <!-- setform.html -->
+    </section>
+  </aside>
+</div>
+
+<div id="offline" class="offline" role="alert" hidden>Panel na PC neběží. Spusť start.cmd, editor se připojí sám.</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<dialog id="sure">
+  <form method="dialog">
+    <h2 id="sureTitle"></h2>
+    <p id="sureText" class="hint"></p>
+    <div class="row end"><button class="soft" value="no">Zrušit</button><button id="sureYes" class="solid hot" value="yes"></button></div>
+  </form>
+</dialog>
+
+<script src="/core.js"></script>
+<script src="/forms.js"></script>
+<script src="/editor.js"></script>
+</body>
+</html>

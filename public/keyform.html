@@ -1,0 +1,42 @@
+<div class="editgrid">
+  <div class="look">
+    <div id="preview" class="key preview" aria-hidden="true"></div>
+    <label>Název<input id="fLabel" maxlength="30" autocomplete="off"></label>
+    <fieldset><legend>Barva</legend><div id="fColors" class="swatches"></div></fieldset>
+    <fieldset><legend>Vlastní ikona</legend><div id="fEmojis" class="emojis"></div></fieldset>
+    <fieldset id="fUpload"><legend>Vlastní obrázek</legend>
+      <div class="row"><label class="chip pickfile">Vybrat soubor<input id="fImage" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <button type="button" id="fImageOff" class="quiet danger">Odebrat</button></div>
+    </fieldset>
+  </div>
+  <div class="what">
+    <fieldset class="types" id="fTypes"><legend>Co má udělat</legend></fieldset>
+    <div data-for="app">
+      <label>Najít aplikaci<input id="fSearch" type="search" autocomplete="off"></label>
+      <div id="appList" class="applist" role="listbox" aria-label="Aplikace"></div>
+    </div>
+    <label data-for="url">Adresa webu<input id="fUrl" inputmode="url" placeholder="https://" autocomplete="off"></label>
+    <div data-for="keys">
+      <label>Klávesová zkratka<input id="fKeys" placeholder="Ctrl+Shift+M" autocomplete="off"></label>
+      <div id="fKeyChips" class="chips"></div>
+    </div>
+    <div data-for="action" id="fActions" class="picklist" role="listbox" aria-label="Funkce"></div>
+    <label data-for="text">Text, který se napíše na PC<textarea id="fText" rows="6" maxlength="500"></textarea></label>
+    <div data-for="series">
+      <p class="hint">Vyber tlačítka v pořadí, v jakém se mají zmáčknout.</p>
+      <ol id="fSteps" class="steps2"></ol>
+      <div id="fSources" class="picklist short"></div>
+    </div>
+    <div data-for="voice">
+      <p id="fVoiceOff">Nejdřív propoj Discord na stránce Discord.</p>
+      <div id="fVoice" class="pair2">
+        <label>Server<select id="fGuild"></select></label>
+        <label>Hlasový kanál<select id="fChannel"></select></label>
+      </div>
+    </div>
+    <fieldset id="fLook"><legend>Obrázek na tlačítku</legend>
+      <div id="fLooks" class="segment"></div>
+      <div id="fFocusRow" class="focusrow"><span>Posun obrázku</span><div id="fFocus" class="slider thin" aria-label="Posun obrázku nahoru a dolů"></div></div>
+    </fieldset>
+  </div>
+</div>

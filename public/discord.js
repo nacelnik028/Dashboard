@@ -1,12 +1,13 @@
 'use strict';
 // Discord page, call strip in the side panel and channel picker. Shares helpers with core.js and app.js.
 let dc = { status: 'offline', recent: [] };
-let stream = null, browsing = false, guilds = null, openGuild = '', talkingTo = null;
+let stream = null, browsing = false, openGuild = '', talkingTo = null;
 
 function listen() {
   stream?.close();
   stream = new EventSource('/api/events');
   stream.addEventListener('discord', (e) => { dc = JSON.parse(e.data); paintDiscord(); });
+  stream.addEventListener('notices', (e) => gotNotices(JSON.parse(e.data)));
 }
 
 async function tell(url, body) {
@@ -208,7 +209,6 @@ function paintDiscord() {
   if (!dc.channel) browsing = false;
   const on = dc.status === 'ready' && !!dc.channel;
   $('voice').hidden = !on;
-  $('v-home').classList.toggle('incall', on);
   $('v-home').classList.toggle('crowd', on && dc.channel.members.length > 4);
   badge('discord', on);
   if (on) {
@@ -227,32 +227,11 @@ function paintDiscord() {
   paintKeys();
 }
 
-// ---------- Channel choice in the button editor ----------
-async function fillChannels(select, guild, chosen) {
-  select.replaceChildren();
-  if (!guild) return;
-  const list = await api('GET', '/api/discord/channels?guild=' + guild);
-  select.append(...list.map((c) => new Option(c.name, c.id, false, c.id === chosen)));
-}
-async function showVoiceFields(b) {
-  const ready = dc.status === 'ready';
-  $('fVoiceOff').hidden = ready;
-  $('fVoice').hidden = !ready;
-  if (!ready) return;
-  try {
-    guilds ??= await api('GET', '/api/discord/guilds');
-    const g = $('fGuild');
-    g.replaceChildren(...guilds.map((x) => new Option(x.name, x.id, false, x.id === b?.guild)));
-    await fillChannels($('fChannel'), g.value, b?.channel);
-  } catch (e) { $('editError').textContent = e.message; }
-}
-
 // ---------- Wiring ----------
 const sendPerson = pump((v) => api('POST', '/api/discord/user', { user: talkingTo, volume: v }));
 const personVol = slider($('personVol'), { max: 200, step: 5, onInput: (v) => { $('personNum').textContent = v + ' %'; sendPerson(v); } });
 function initDiscord() {
   $('voiceOpen').onclick = () => go('discord');
-  $('fGuild').onchange = () => fillChannels($('fChannel'), $('fGuild').value).catch(fail);
   $('personMute').onclick = () => {
     const m = dc.channel?.members.find((x) => x.id === talkingTo);
     if (m) tell('/api/discord/user', { user: m.id, silenced: !m.silenced });

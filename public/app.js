@@ -1,44 +1,25 @@
 'use strict';
-const ACTION_NAMES = {
-  playpause: 'Přehrát / pozastavit', next: 'Další skladba', prev: 'Předchozí skladba', mute: 'Ztlumit zvuk', volup: 'Hlasitěji', voldown: 'Tišeji',
-  mic: 'Ztlumit mikrofon', discordMute: 'Discord: ztlumit se', discordDeaf: 'Discord: vypnout zvuk', discordLeave: 'Discord: odejít z hovoru',
-  snip: 'Výstřižek obrazovky', screenshot: 'Uložit snímek obrazovky', record: 'Nahrávat hru', desktop: 'Zobrazit plochu', taskview: 'Přehled oken',
-  taskmgr: 'Správce úloh', lock: 'Zamknout PC', screenoff: 'Zhasnout monitory', sleep: 'Uspat PC', restart: 'Restartovat PC', shutdown: 'Vypnout PC',
-};
-const ACTION_ICONS = { playpause: 'play', mute: 'speakerOff', discordMute: 'micOff', discordDeaf: 'phonesOff', discordLeave: 'leave' };
 const RISKY = {
   sleep: ['Uspat PC?', 'Panel pak ukáže jen hodiny, dokud PC zase neprobudíš.', 'Uspat'],
   restart: ['Restartovat PC?', 'Ulož si rozdělanou práci.', 'Restartovat'],
   shutdown: ['Vypnout PC?', 'Ulož si rozdělanou práci.', 'Vypnout'],
 };
-const KINDS = { app: 'Aplikace', url: 'Web', action: 'Funkce', keys: 'Zkratka', text: 'Text', series: 'Série', voice: 'Hovor' };
-const COLORS = ['', '#ff7d5c', '#f2b13c', '#8fd06a', '#3fc1a5', '#4aa8f0', '#8f8cf5', '#e07bd0', '#f0566f', '#8a939c'];
-const EMOJIS = ['🎮', '🎧', '🎵', '🎬', '📺', '💬', '📁', '📝', '📚', '🧮', '💻', '🌐', '🔥', '⭐', '❤️', '🚀', '⚡', '🏠', '🌙', '☕', '🎯', '🏆', '🔒', '🧹'];
-
-let config = null, settings = null, live = {}, editing = false;
+let live = {}, editing = false;
 let where = 'home', page = 0;
 
+// Inside the editor on the PC this page is only a live preview: choosing and dragging work, pressing does not.
+const studio = parent !== window && new URLSearchParams(location.search).has('studio');
+const tellEditor = (msg) => parent.postMessage(msg, location.origin);
+
 // ---------- Colours of the panel ----------
-const THEMES = {
-  music: ['Podle hudby', null], sky: ['Podle denní doby', null],
-  coral: ['Korál', ['#ff7d5c', '#d6496f', '#6a3f8f']], honey: ['Med', ['#f2b13c', '#c96a2b', '#6b3f5c']],
-  sage: ['Šalvěj', ['#7fc08a', '#3f8f86', '#3b5a7a']], lagoon: ['Laguna', ['#3fc1c9', '#2f7fbf', '#354a9c']],
-  iris: ['Kosatec', ['#8f8cf5', '#b36fd6', '#3f5fb5']], rose: ['Růže', ['#f58fb0', '#b85a9e', '#4f4a9a']],
-  graphite: ['Grafit', ['#9aa3ad', '#6f7883', '#4c545e']],
-};
 let coverColors = [];
-function skyColors(h = new Date().getHours()) {
-  if (h < 5 || h >= 21) return ['#6f86e8', '#31508f', '#3a2f6b'];
-  if (h < 8) return ['#ff9f7a', '#c96a9a', '#4f6fc0'];
-  if (h < 16) return ['#5fb4f2', '#3f86d0', '#3fa7a0'];
-  return ['#ff8a5c', '#b84f7f', '#4a3f95'];
-}
 function paintColors() {
   const theme = settings?.theme || 'music';
   let c = THEMES[theme][1] || (theme === 'music' && $('art').hidden === false && coverColors.length ? coverColors : skyColors());
   // One or two colours in a cover are common; the missing ones are its neighbours.
   c = [c[0], c[1] || `color-mix(in oklch, ${c[0]} 70%, #4a4a8c)`, c[2] || `color-mix(in oklch, ${c[0]} 55%, #20304a)`];
   c.forEach((v, i) => document.documentElement.style.setProperty('--c' + (i + 1), v));
+  if (studio) tellEditor({ colors: c });
 }
 
 // ---------- Pairing ----------
@@ -70,8 +51,7 @@ $('pair').addEventListener('submit', async (ev) => {
 });
 
 // ---------- Moving between pages ----------
-const NAV = { home: ['Domů', 'home'], mixer: ['Zvuk', 'sliders'], perf: ['Výkon', 'pulse'], discord: ['Discord', 'discord'], remote: ['Ovládání', 'pointer'], timer: ['Časovač', 'timer'] };
-$('nav').replaceChildren(...Object.entries(NAV).map(([id, [name, icon]]) => {
+$('nav').replaceChildren(...Object.entries(PAGES).map(([id, [name, icon]]) => {
   const b = el('button', '', svg(icon), el('span', '', name));
   b.dataset.go = id;
   b.onclick = () => go(id);
@@ -91,37 +71,32 @@ function go(id) {
 }
 function badge(id, on) { $('nav').querySelector(`[data-go=${id}]`).classList.toggle('badge', on); }
 
+// ---------- Home screen as the user put it together ----------
+const WIDGETS = { clock: 'clock', voice: 'voice', player: 'player', gauges: 'gauges', forecast: 'nextHours', notices: 'recent', note: 'noteCard' };
+function paintHome() {
+  const { side, widgets, gauges, rail, note } = config.home;
+  for (const [id, box] of Object.entries(WIDGETS)) { $(box).classList.toggle('gone', !widgets.includes(id)); $(box).dataset.widget = id; }
+  $('side').append(...widgets.map((id) => $(WIDGETS[id])));
+  $('v-home').classList.toggle('flip', side === 'right');
+  $('v-home').classList.toggle('bare', !widgets.length);
+  for (const id in G) G[id].off = !gauges.includes(id);
+  $('noteCard').textContent = note || 'Poznámku napíšeš v editoru na PC.';
+  $('nav').append(...['home', ...rail].map((id) => $('nav').querySelector(`[data-go=${id}]`)));
+  for (const b of $('nav').children) b.classList.toggle('gone', b.dataset.go !== 'home' && !rail.includes(b.dataset.go));
+  if (where !== 'home' && !rail.includes(where)) go('home');
+  paintNotices();
+  paintHours();
+}
+// The player takes what the other cards leave and picks the layout that fits there.
+new ResizeObserver(([e]) => { const h = e.borderBoxSize[0].blockSize; if (h) $('player').dataset.fit = h >= 330 ? 'full' : h >= 200 ? 'small' : 'row'; }).observe($('player'));
+
 // ---------- Keys ----------
-const findButton = (id) => config.pages.flatMap((p) => p.buttons).find((b) => b.id === id);
-
-function face(b) {
-  if (b.emoji) return el('span', 'glyph emoji', b.emoji);
-  if (b.type === 'keys') return el('span', 'glyph combo', b.keys);
-  const name = b.type === 'action' ? ACTION_ICONS[b.action] || b.action : { voice: 'voice', text: 'text', series: 'series' }[b.type] || 'web';
-  return el('span', 'glyph', svg(name));
-}
-// Fills a tile with the button's looks; the colour comes from its icon unless the user picked one.
-function dress(k, b) {
-  const name = el('span', 'name', b.label);
-  k.style.removeProperty('--tint');
-  if (b.color) k.style.setProperty('--tint', b.color);
-  if (b.type === 'app' && b.appId && !b.emoji) {
-    const img = new Image();
-    img.alt = '';
-    img.draggable = false;
-    img.onload = () => { const c = pictureColors(img)[0]; if (c && !b.color) k.style.setProperty('--tint', c); };
-    img.onerror = () => img.replaceWith(face({ type: 'url' }));
-    img.src = '/api/icon?app=' + encodeURIComponent(b.appId);
-    k.replaceChildren(img, name);
-  } else k.replaceChildren(face(b), name);
-}
-
 function renderTabs() {
   const list = config.pages.map((p, i) => {
     const t = el('button', '', p.name);
     t.dataset.page = i;
     if (i === page) t.setAttribute('aria-current', 'page');
-    t.onclick = () => { if (i === page && editing) return editPage(i); showPage(i); };
+    t.onclick = () => { if (i === page && editing && !studio) return editPage(i); showPage(i, !studio); if (studio) tellEditor({ pick: 'page', page: i }); };
     return t;
   });
   if (editing && config.pages.length < 12) {
@@ -152,11 +127,13 @@ $('pager').addEventListener('scroll', () => {
 
 function render() {
   page = Math.min(page, config.pages.length - 1);
+  paintHome();
   renderTabs();
   $('pager').classList.toggle('editing', editing);
   $('pager').replaceChildren(...config.pages.map((p, pi) => {
     const grid = el('div', 'keys');
     grid.dataset.page = pi;
+    grid.dataset.cols = p.cols || '';
     grid.append(...p.buttons.map((b) => {
       const k = el('button', 'key');
       k.dataset.id = b.id;
@@ -185,9 +162,10 @@ function layoutKeys() {
   for (const grid of $('pager').children) {
     const n = Math.max(1, grid.children.length);
     let best = 3, score = Infinity, tall = 150;
-    for (let cols = 2; cols <= 8; cols++) {
+    const fixed = Number(grid.dataset.cols);
+    for (let cols = fixed || 2; cols <= (fixed || 8); cols++) {
       const tw = (w - 8 - gap * (cols - 1)) / cols, rows = Math.ceil(n / cols);
-      if (tw < 104) break;
+      if (tw < 104 && !fixed) break;
       const th = Math.min(tw / .95, Math.max(118, (h - 12 - gap * (rows - 1)) / rows));
       const over = Math.max(0, rows * (th + gap) - gap - h + 12) / h, empty = Math.max(0, h - rows * (th + gap)) / h;
       const s = Math.abs(Math.log(tw / th / 1.12)) + over * 1.4 + empty * .8 + (tw > 230 ? .5 : 0);
@@ -219,7 +197,12 @@ function paintKeys() {
 }
 
 $('edit').onclick = () => { editing = !editing; render(); };
-async function save(next) { config = await api('PUT', '/api/config', next); render(); }
+async function save(next) {
+  const before = config;
+  config = await api('PUT', '/api/config', next);
+  if (studio) tellEditor({ saved: before });
+  render();
+}
 const copy = () => structuredClone(config);
 
 // ---------- Rearranging by hand ----------
@@ -291,132 +274,22 @@ $('pager').addEventListener('pointerup', dropKey);
 $('pager').addEventListener('pointercancel', dropKey);
 
 // ---------- Button editor ----------
-let apps = null, current = -1, draft = null;
-const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
-$('fTypes').append(...Object.entries(KINDS).map(([v, n]) => {
-  const i = el('input'); i.type = 'radio'; i.name = 'type'; i.value = v;
-  return el('label', '', i, el('span', '', n));
-}));
-$('fColors').append(...COLORS.map((c) => {
-  const b = el('button', c ? '' : 'auto', c ? '' : 'Auto');
-  b.dataset.color = c;
-  if (c) { b.style.setProperty('--swatch', c); b.setAttribute('aria-label', 'Barva ' + c); }
-  b.onclick = () => { draft.color = c; paintDraft(); };
-  return b;
-}));
-$('fEmojis').append(...['', ...EMOJIS].map((m) => {
-  const b = el('button', m ? '' : 'auto', m || 'Bez');
-  b.dataset.emoji = m;
-  b.onclick = () => { draft.emoji = m; paintDraft(); };
-  return b;
-}));
-$('fKeyChips').append(...['Ctrl', 'Shift', 'Alt', 'Win', 'Enter', 'Esc', 'Tab', 'F5', 'F11'].map((k) => {
-  const b = el('button', 'chip', k);
-  b.onclick = () => { const f = $('fKeys'); f.value = f.value.trim() ? f.value.replace(/\+?\s*$/, '+') + k : k; draft.keys = f.value; paintDraft(); };
-  return b;
-}));
-$('fActions').append(...Object.entries(ACTION_NAMES).map(([a, name]) => {
-  const b = el('button', '', svg(ACTION_ICONS[a] || a), el('span', '', name));
-  b.dataset.action = a;
-  b.setAttribute('role', 'option');
-  b.onclick = () => { autoName(ACTION_NAMES[draft.action], name); draft.action = a; paintDraft(); };
-  return b;
-}));
-// Fills the name in unless the user has written their own.
-function autoName(old, name) {
-  const f = $('fLabel');
-  if (!f.value.trim() || f.value === (old || '').slice(0, 30)) f.value = draft.label = name.slice(0, 30);
-}
-function paintDraft() {
-  dress($('preview'), { ...draft, label: draft.label || 'Název' });
-  $('preview').classList.toggle('call', draft.type === 'voice');
-  for (const b of $('fColors').children) b.setAttribute('aria-pressed', b.dataset.color === (draft.color || ''));
-  for (const b of $('fEmojis').children) b.setAttribute('aria-pressed', b.dataset.emoji === (draft.emoji || ''));
-  for (const b of $('fActions').children) b.setAttribute('aria-selected', b.dataset.action === draft.action);
-  $('fSteps').replaceChildren(...draft.steps.map((s, i) => {
-    const b = el('button', 'chip', s.wait ? `počkat ${s.wait} s` : findButton(s.button)?.label || 'smazané tlačítko', el('span', 'x', '×'));
-    b.setAttribute('aria-label', 'Odebrat krok ' + b.firstChild.textContent);
-    b.onclick = () => { draft.steps.splice(i, 1); paintDraft(); };
-    return el('li', '', b);
-  }));
-}
-function showType() {
-  draft.type = document.querySelector('[name=type]:checked').value;
-  for (const e of document.querySelectorAll('[data-for]')) e.hidden = e.dataset.for !== draft.type;
-  if (draft.type === 'app') listApps();
-  if (draft.type === 'voice') showVoiceFields(draft);
-  if (draft.type === 'series') {
-    const all = config.pages.flatMap((p) => p.buttons).filter((b) => b.type !== 'series' && b.id !== draft.id);
-    const add = (step) => () => { if (draft.steps.length < 12) { draft.steps.push(step); paintDraft(); } };
-    const pause = el('button', '', svg('timer'), el('span', '', 'Počkat 2 s'));
-    pause.onclick = add({ wait: 2 });
-    $('fSources').replaceChildren(pause, ...all.map((b) => { const e = el('button', '', svg('add'), el('span', '', b.label)); e.onclick = add({ button: b.id }); return e; }));
-  }
-  paintDraft();
-}
-$('fTypes').addEventListener('change', showType);
-$('fLabel').addEventListener('input', () => { draft.label = $('fLabel').value; $('preview').querySelector('.name').textContent = draft.label || 'Název'; });
-$('fKeys').addEventListener('input', () => { draft.keys = $('fKeys').value; paintDraft(); });
-
-async function listApps() {
-  if (!apps) {
-    $('appList').textContent = 'Načítám aplikace…';
-    try { apps = await api('GET', '/api/apps'); } catch { $('appList').textContent = 'Aplikace se nepodařilo načíst.'; return; }
-  }
-  const q = plain($('fSearch').value.trim());
-  const hits = apps.filter((a) => plain(a.name).includes(q));
-  $('appList').replaceChildren(...hits.map((a) => {
-    const o = el('button', '', a.name);
-    o.setAttribute('role', 'option');
-    o.setAttribute('aria-selected', a.id === draft.appId);
-    o.onclick = () => {
-      autoName(apps.find((x) => x.id === draft.appId)?.name, a.name);
-      draft.appId = a.id;
-      for (const s of $('appList').children) s.setAttribute('aria-selected', s === o);
-      paintDraft();
-    };
-    return o;
-  }));
-  if (!hits.length) $('appList').textContent = 'Nic takového na PC není.';
-  $('appList').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'center' });
-}
-$('fSearch').addEventListener('input', listApps);
-
+let current = -1;
 function editButton(i) {
+  if (studio) return tellEditor({ pick: 'button', page, id: config.pages[page].buttons[i]?.id || null });
   current = i;
-  draft = { type: 'app', label: '', appId: '', url: '', keys: '', action: 'playpause', text: '', steps: [], color: '', emoji: '', ...(i >= 0 ? structuredClone(config.pages[page].buttons[i]) : {}) };
+  startForm(config.pages[page].buttons[i]);
   $('editTitle').textContent = i >= 0 ? 'Upravit tlačítko' : 'Nové tlačítko';
-  $('fLabel').value = draft.label;
-  $('fUrl').value = draft.url;
-  $('fKeys').value = draft.keys;
-  $('fText').value = draft.text;
-  $('fSearch').value = '';
   $('editError').textContent = '';
   $('remove').hidden = i < 0;
-  document.querySelector(`[name=type][value=${draft.type}]`).checked = true;
   $('editor').showModal();
   showType();
 }
 $('cancel').onclick = () => $('editor').close();
 $('editForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  const { type, id, color, emoji } = draft;
-  const b = { label: $('fLabel').value, type, color, emoji, ...(id ? { id } : {}) };
-  if (type === 'app') {
-    if (!draft.appId) { $('editError').textContent = 'Vyber aplikaci ze seznamu.'; return; }
-    b.appId = draft.appId;
-  }
-  if (type === 'url') { const u = $('fUrl').value.trim(); b.url = /^[a-z]+:\/\//i.test(u) || !u ? u : 'https://' + u; }
-  if (type === 'keys') b.keys = $('fKeys').value;
-  if (type === 'text') b.text = $('fText').value;
-  if (type === 'series') b.steps = draft.steps;
-  if (type === 'voice') {
-    b.guild = $('fGuild').value;
-    b.channel = $('fChannel').value;
-    b.label ||= $('fChannel').selectedOptions[0]?.text.slice(0, 30) || '';
-  }
-  if (type === 'action') { b.action = draft.action; b.label ||= ACTION_NAMES[b.action].slice(0, 30); }
+  let b;
+  try { b = readForm(); } catch (e) { $('editError').textContent = e.message; return; }
   const next = copy(), list = next.pages[page].buttons;
   if (current >= 0) list[current] = b; else list.push(b);
   try { await save(next); $('editor').close(); } catch (e) { $('editError').textContent = e.message; }
@@ -430,6 +303,7 @@ $('remove').onclick = async () => {
 // ---------- Page editor ----------
 let currentPage = -1;
 function editPage(i) {
+  if (studio) return tellEditor({ pick: 'page', page: i });
   currentPage = i;
   $('pageTitle').textContent = i >= 0 ? 'Upravit stránku' : 'Nová stránka';
   $('pName').value = i >= 0 ? config.pages[i].name : '';
@@ -494,8 +368,8 @@ for (const [id, name] of [['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['vram
 $('gauges').onclick = () => go('perf');
 function gauge(id, percent, note, hot) {
   const g = G[id];
-  g.box.hidden = percent == null;
-  if (percent == null) return;
+  g.box.hidden = percent == null || g.off;
+  if (g.box.hidden) return;
   g.box.querySelector('.ring').style.strokeDashoffset = 100 - percent;
   g.num.textContent = percent;
   g.note.textContent = note || g.name;
@@ -563,13 +437,13 @@ function paintBattery(tablet) {
 // Changes made on another device show up here without a reload, and so does a new version of the panel.
 const seen = {};
 async function sync(s) {
-  if (seen.build && s.build && seen.build !== s.build && !editing && !document.querySelector('dialog[open]')) { location.reload(); return; }
+  if (seen.build && s.build && seen.build !== s.build && (!editing || studio) && !document.querySelector('dialog[open]')) { location.reload(); return; }
   seen.build ??= s.build;
   if (seen.srev !== s.srev) {
     if (seen.srev) { settings = await api('GET', '/api/settings'); settingsChanged(); }
     seen.srev = s.srev;
   }
-  if (seen.rev !== s.rev && !editing) {
+  if (seen.rev !== s.rev && (!editing || studio) && !carry) {
     if (seen.rev) { config = await api('GET', '/api/config'); render(); }
     seen.rev = s.rev;
   }
@@ -598,13 +472,19 @@ let forecast = null;
 async function loadWeather() {
   try { forecast = settings?.city ? await api('GET', '/api/weather') : null; } catch { /* keep the last one */ }
   $('weather').hidden = !forecast;
+  paintHours();
   if (!forecast) return;
   const s = sky(forecast.code, forecast.day);
   setIcon($('wIcon'), s.icon);
   setText('wTemp', forecast.temp + '°');
   setText('wText', s.text);
 }
-$('weather').onclick = () => {
+// The next few hours as a card on the home screen.
+function paintHours() {
+  $('nextHours').hidden = !forecast;
+  if (forecast) $('nextHours').replaceChildren(...forecast.hours.filter((_, i) => i % 3 === 0).slice(0, 5).map((h, i) => el('span', '', el('small', '', i ? h.time : 'teď'), svg(sky(h.code, h.day).icon), el('b', '', h.temp + '°'))));
+}
+$('weather').onclick = $('nextHours').onclick = () => {
   const f = forecast, s = sky(f.code, f.day);
   $('fcCity').textContent = f.city;
   $('fcNow').textContent = `Teď ${f.temp} °C a ${s.text}, pocitově ${f.feels} °C, vítr ${f.wind} km/h. Slunce ${f.sunrise} až ${f.sunset}.`;
@@ -621,30 +501,13 @@ $('weather').onclick = () => {
 };
 
 // ---------- Settings ----------
-async function change(patch) {
-  try { settings = await api('PUT', '/api/settings', { ...settings, ...patch }); settingsChanged(); } catch (e) { fail(e); }
-}
-function choices(box, list, key) {
-  box.replaceChildren(...list.map(([v, name]) => { const b = el('button', '', name); b.value = v; b.onclick = () => change({ [key]: v }); return b; }));
-}
-choices($('sAmbient'), [[0, 'Nikdy'], [3, '3 min'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min']], 'ambient');
-choices($('sKeyboard'), [['auto', 'Automaticky'], ['on', 'Vždy'], ['off', 'Nikdy']], 'keyboard');
-$('sThemes').append(...Object.entries(THEMES).map(([id, [name, colors]]) => {
-  const b = el('button', '', el('i'), el('span', '', name));
-  b.value = id;
-  (colors || (id === 'sky' ? skyColors() : ['#f2b13c', '#e07bd0', '#4aa8f0'])).forEach((c, i) => b.style.setProperty('--c' + (i + 1), c));
-  b.onclick = () => change({ theme: id });
-  return b;
-}));
 function settingsChanged() {
-  for (const [box, v] of [['sAmbient', settings.ambient], ['sKeyboard', settings.keyboard], ['sThemes', settings.theme]]) {
-    for (const b of $(box).children) b.setAttribute('aria-pressed', b.value === String(v));
-  }
-  $('sCityNow').hidden = !settings.city;
-  $('sCityName').textContent = settings.city?.name || '';
+  paintSettings();
   paintColors();
+  paintNotices();
   loadWeather();
 }
+hooks.settings = settingsChanged;
 $('openSettings').onclick = () => {
   const t = live.tablet;
   $('sTablet').hidden = !t;
@@ -652,29 +515,9 @@ $('openSettings').onclick = () => {
   $('sCities').hidden = true;
   $('sCity').value = '';
   $('settings').showModal();
+  listNoticeApps().catch(fail);
 };
 $('settingsClose').onclick = () => $('settings').close();
-$('sCityOff').onclick = () => change({ city: null });
-let cityWait;
-$('sCity').addEventListener('input', () => {
-  clearTimeout(cityWait);
-  const q = $('sCity').value.trim();
-  $('sCities').hidden = true;
-  if (q.length < 2) return;
-  cityWait = setTimeout(async () => {
-    try {
-      const list = await api('GET', '/api/cities?q=' + encodeURIComponent(q));
-      if ($('sCity').value.trim() !== q) return;
-      $('sCities').hidden = false;
-      $('sCities').replaceChildren(...list.map((c) => {
-        const b = el('button', '', el('span', '', c.name), el('span', 'soft', c.area));
-        b.onclick = () => { $('sCity').value = ''; $('sCities').hidden = true; change({ city: c }); };
-        return b;
-      }));
-      if (!list.length) $('sCities').textContent = 'Takové město neznám.';
-    } catch (e) { fail(e); }
-  }, 450);
-});
 // Enter in a search field must not close the dialog.
 for (const id of ['settings', 'editor']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.type === 'search') e.preventDefault(); });
 
@@ -710,11 +553,41 @@ async function open() {
   $('pair').hidden = true;
   $('deck').hidden = false;
   settingsChanged();
+  if (studio) editing = true;
   go(where);
   render();
+  if (studio) tellEditor({ ready: true });
   listen();
   await poll();
 }
+
+if (studio) {
+  document.body.classList.add('studio');
+  // Only the tiles, their tabs and the pairing form react here; a card tells the editor which one it is.
+  for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'focusin']) {
+    addEventListener(t, (e) => {
+      const at = e.target;
+      if (at.closest?.('#pager, #tabs, #pair, #banners')) return;
+      e.stopImmediatePropagation();
+      if (t === 'focusin') return at.blur?.();
+      if (t !== 'keydown') e.preventDefault();
+      if (t !== 'click') return;
+      const card = at.closest?.('[data-widget]'), nav = at.closest?.('[data-go]');
+      if (card) tellEditor({ pick: 'widget', id: card.dataset.widget }); else if (nav) tellEditor({ pick: 'rail', id: nav.dataset.go }); else if (at.closest?.('#openSettings')) tellEditor({ pick: 'settings' });
+    }, true);
+  }
+  let chosen = null;
+  const mark = () => { for (const k of document.querySelectorAll('#pager .key')) k.classList.toggle('chosen', !!chosen && k.dataset.id === chosen); };
+  new MutationObserver(mark).observe($('pager'), { childList: true });
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== parent) return;
+    if ('chosen' in e.data) { chosen = e.data.chosen; mark(); }
+    if (Number.isInteger(e.data.page) && config) showPage(e.data.page, false);
+    if (e.data.refresh) refreshNow();
+  });
+}
+// A poll may be under way with the old state, so ask again until this change has arrived.
+async function refreshNow() { while (polling) await new Promise((done) => setTimeout(done, 30)); await poll(); }
 
 initDiscord();
 initRemote();

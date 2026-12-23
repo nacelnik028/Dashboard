@@ -28,6 +28,7 @@
     <div id="nav" class="nav"></div>
     <div class="railend">
       <div id="battery" class="battery" role="img" hidden><span class="cell"><i></i></span><span id="batteryNum"></span></div>
+      <button id="openNotices" data-icon="bell" aria-label="Oznámení z PC"></button>
       <button id="rest" data-icon="moon" aria-label="Klidový režim"></button>
       <button id="openSettings" data-icon="gear" aria-label="Nastavení"></button>
     </div>
@@ -35,8 +36,8 @@
 
   <main id="views" class="views">
     <section id="v-home" class="view home">
-      <div class="side">
-        <header class="clock">
+      <div id="side" class="side">
+        <header id="clock" class="clock">
           <time id="time"></time>
           <div class="under">
             <span id="date"></span>
@@ -69,6 +70,9 @@
         </section>
 
         <button id="gauges" class="gauges" aria-label="Výkon PC"></button>
+        <button id="nextHours" class="card nexthours" aria-label="Předpověď počasí" hidden></button>
+        <button id="recent" class="card recent" aria-label="Oznámení z PC"></button>
+        <p id="noteCard" class="card notecard"></p>
       </div>
 
       <div class="keyside">
@@ -152,6 +156,7 @@
   </div>
 </div>
 
+<div id="banners" class="banners" role="status"></div>
 <div id="alarm" class="alarm" hidden><span data-icon="timer"></span><h1 id="alarmText"></h1><button id="alarmStop" class="solid wide">Zastavit</button></div>
 <div id="offline" class="offline" role="alert" hidden>PC neodpovídá. Zkouším se znovu připojit…</div>
 <div id="toast" class="toast" role="status" hidden></div>
@@ -159,40 +164,7 @@
 <dialog id="editor" class="wide">
   <form method="dialog" id="editForm">
     <h2 id="editTitle"></h2>
-    <div class="editgrid">
-      <div class="look">
-        <div id="preview" class="key preview" aria-hidden="true"></div>
-        <label>Název<input id="fLabel" maxlength="30" autocomplete="off"></label>
-        <fieldset><legend>Barva</legend><div id="fColors" class="swatches"></div></fieldset>
-        <fieldset><legend>Vlastní ikona</legend><div id="fEmojis" class="emojis"></div></fieldset>
-      </div>
-      <div class="what">
-        <fieldset class="types" id="fTypes"><legend>Co má udělat</legend></fieldset>
-        <div data-for="app">
-          <label>Najít aplikaci<input id="fSearch" type="search" autocomplete="off"></label>
-          <div id="appList" class="applist" role="listbox" aria-label="Aplikace"></div>
-        </div>
-        <label data-for="url">Adresa webu<input id="fUrl" inputmode="url" placeholder="https://" autocomplete="off"></label>
-        <div data-for="keys">
-          <label>Klávesová zkratka<input id="fKeys" placeholder="Ctrl+Shift+M" autocomplete="off"></label>
-          <div id="fKeyChips" class="chips"></div>
-        </div>
-        <div data-for="action" id="fActions" class="picklist" role="listbox" aria-label="Funkce"></div>
-        <label data-for="text">Text, který se napíše na PC<textarea id="fText" rows="6" maxlength="500"></textarea></label>
-        <div data-for="series">
-          <p class="hint">Vyber tlačítka v pořadí, v jakém se mají zmáčknout.</p>
-          <ol id="fSteps" class="steps2"></ol>
-          <div id="fSources" class="picklist short"></div>
-        </div>
-        <div data-for="voice">
-          <p id="fVoiceOff">Nejdřív propoj Discord na stránce Discord.</p>
-          <div id="fVoice" class="pair2">
-            <label>Server<select id="fGuild"></select></label>
-            <label>Hlasový kanál<select id="fChannel"></select></label>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- keyform.html -->
     <p id="editError" class="error" role="alert"></p>
     <div class="row end">
       <button type="button" class="quiet danger" id="remove">Smazat</button>
@@ -228,17 +200,18 @@
   </form>
 </dialog>
 
+<dialog id="noticeList">
+  <form method="dialog">
+    <h2>Oznámení z PC</h2>
+    <div id="noticeItems" class="notices"></div>
+    <div class="row end"><button class="solid">Hotovo</button></div>
+  </form>
+</dialog>
+
 <dialog id="settings">
   <form method="dialog">
     <h2>Nastavení</h2>
-    <fieldset><legend>Barvy panelu</legend><div id="sThemes" class="themes"></div></fieldset>
-    <fieldset><legend>Počasí</legend>
-      <div id="sCityNow" class="citynow" hidden><strong id="sCityName"></strong><button type="button" class="quiet danger" id="sCityOff">Odebrat</button></div>
-      <input id="sCity" type="search" autocomplete="off" placeholder="Najít město" aria-label="Najít město">
-      <div id="sCities" class="picklist short" hidden></div>
-    </fieldset>
-    <fieldset><legend>Klidový režim, když se PC ani panelu nikdo nedotkne</legend><div id="sAmbient" class="segment"></div></fieldset>
-    <fieldset><legend>Klávesnice na obrazovce</legend><div id="sKeyboard" class="segment"></div></fieldset>
+    <!-- setform.html -->
     <p id="sTablet" class="hint" hidden></p>
     <div class="row end"><button type="button" class="solid" id="settingsClose">Hotovo</button></div>
   </form>
@@ -265,9 +238,11 @@
 <div id="osk" class="osk" hidden></div>
 
 <script src="/core.js"></script>
+<script src="/forms.js"></script>
 <script src="/keyboard.js"></script>
 <script src="/discord.js"></script>
 <script src="/pages.js"></script>
+<script src="/notices.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

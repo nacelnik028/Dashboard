@@ -11,11 +11,12 @@ const { createDiscord } = require('./discord.js');
 
 const PORT = Number(process.env.DECK_PORT) || 8420;
 const HOST = process.env.DECK_HOST || '0.0.0.0';
-const DATA = path.join(__dirname, 'data');
+const DATA = process.env.DECK_DATA || path.join(__dirname, 'data');
 const PUBLIC = path.join(__dirname, 'public');
 const CONFIG_FILE = path.join(DATA, 'config.json');
 const TOKENS_FILE = path.join(DATA, 'pairing.json');
-fs.mkdirSync(DATA, { recursive: true });
+const IMAGES = path.join(DATA, 'images');
+fs.mkdirSync(IMAGES, { recursive: true });
 
 // ---------- Windows helper ----------
 // Two of them: one answers slow questions, the other only presses things, so touches never wait in line.
@@ -56,7 +57,7 @@ function startHelper() {
   };
 }
 let reader = null, presser = null;
-const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff']);
+const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam']);
 const ask = (cmd, args = {}, timeout = 15000) => (SLOW.has(cmd) ? reader : presser).ask(cmd, args, timeout);
 
 // ---------- Installed apps and icons ----------
@@ -79,9 +80,39 @@ function icon(appId, how = 'icon') {
   return icons.get(appId);
 }
 
+// Steam keeps the covers of all games of the account on the disk.
+let steamDir = null;
+async function cover(appId) {
+  const game = /^steam:\/\/rungameid\/(\d{1,10})$/.exec(appId)?.[1];
+  if (!game) return null;
+  steamDir ??= ask('steam').catch(() => { steamDir = null; return ''; });
+  const dir = path.join(await steamDir, 'appcache', 'librarycache', game);
+  const files = (await fs.promises.readdir(dir, { recursive: true }).catch(() => []))
+    .filter((f) => /(^|[\\/])library_(600x900|capsule)\.jpg$/.test(f)).map((f) => path.join(dir, f));
+  // An updated cover lands in a new folder beside the old one.
+  const newest = files.map((f) => ({ f, at: fs.statSync(f).mtimeMs })).sort((a, b) => b.at - a.at)[0];
+  return newest ? fs.promises.readFile(newest.f) : null;
+}
+
+// ---------- Own pictures on buttons ----------
+const IMAGE_ID = /^[a-f0-9]{16}\.(png|jpg|webp)$/;
+function saveImage(data) {
+  const type = data[0] === 0x89 && data.toString('latin1', 1, 4) === 'PNG' ? 'png'
+    : data[0] === 0xFF && data[1] === 0xD8 ? 'jpg' : data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : null;
+  if (!type) throw new Error('Tohle není obrázek PNG, JPEG ani WebP.');
+  const id = `${hash(data).slice(0, 16)}.${type}`;
+  fs.writeFileSync(path.join(IMAGES, id), data);
+  return id;
+}
+// Unused pictures go away at the next start, not at once: the editor can still take a change back.
+function dropImages() {
+  const used = new Set(config.pages.flatMap((p) => p.buttons).map((b) => b.image));
+  for (const f of fs.readdirSync(IMAGES)) if (IMAGE_ID.test(f) && !used.has(f)) fs.rmSync(path.join(IMAGES, f), { force: true });
+}
+
 // ---------- Discord ----------
 const streams = new Set();
-const sse = (d) => `event: discord\ndata: ${JSON.stringify(d)}\n\n`;
+const sse = (d, event = 'discord') => `event: ${event}\ndata: ${JSON.stringify(d)}\n\n`;
 const discord = createDiscord({
   file: path.join(DATA, 'discord.json'),
   onChange: (d) => { for (const s of streams) s.write(sse(d)); },
@@ -174,6 +205,9 @@ function cleanButton(b) {
   if (!out.label) throw new Error('Tlačítko potřebuje název.');
   if (typeof b.emoji === 'string' && b.emoji.trim()) out.emoji = b.emoji.trim().slice(0, 12);
   if (/^#[0-9a-f]{6}$/i.test(b.color)) out.color = b.color.toLowerCase();
+  if (IMAGE_ID.test(b.image)) out.image = b.image;
+  if (b.look === 'icon') out.look = b.look;
+  if (Number.isFinite(b.focus)) out.focus = Math.round(Math.max(0, Math.min(100, b.focus)));
   if (b.type === 'text') {
     const text = String(b.text ?? '').slice(0, 500);
     if (!text.trim()) throw new Error('Napiš text, který má tlačítko vložit.');
@@ -204,12 +238,29 @@ function cleanButton(b) {
   throw new Error('Vyber, co má tlačítko dělat.');
 }
 
+// What the home screen shows beside the buttons, and which pages are in the rail.
+const WIDGETS = ['clock', 'voice', 'player', 'gauges', 'forecast', 'notices', 'note'];
+const GAUGES = ['cpu', 'gpu', 'ram', 'vram'];
+const RAIL = ['mixer', 'perf', 'discord', 'remote', 'timer'];
+const pick = (list, known, usual) => (Array.isArray(list) ? [...new Set(list)].filter((x) => known.includes(x)) : usual.slice());
+function cleanHome(h) {
+  return {
+    side: h?.side === 'right' ? 'right' : 'left',
+    widgets: pick(h?.widgets, WIDGETS, WIDGETS.slice(0, 4)),
+    gauges: pick(h?.gauges, GAUGES, GAUGES),
+    rail: pick(h?.rail, RAIL, RAIL),
+    note: String(h?.note ?? '').slice(0, 500),
+  };
+}
+
 function cleanConfig(c) {
   if (!Array.isArray(c?.pages) || !c.pages.length || c.pages.length > 12) throw new Error('Neplatné rozložení.');
   return {
+    home: cleanHome(c.home ?? config?.home),
     pages: c.pages.map((p) => {
       if (!Array.isArray(p?.buttons) || p.buttons.length > 60) throw new Error('Neplatné rozložení.');
-      return { name: String(p.name ?? '').trim().slice(0, 20) || 'Stránka', buttons: p.buttons.map(cleanButton) };
+      const cols = Number.isInteger(p.cols) && p.cols >= 2 && p.cols <= 8 ? { cols: p.cols } : {};
+      return { name: String(p.name ?? '').trim().slice(0, 20) || 'Stránka', ...cols, buttons: p.buttons.map(cleanButton) };
     }),
   };
 }
@@ -225,6 +276,7 @@ function defaultConfig() {
   const act = (label, action) => ({ id: uid(), label, type: 'action', action });
   const url = (label, u) => ({ id: uid(), label, type: 'url', url: u });
   return {
+    home: cleanHome(),
     pages: [
       { name: 'Hlavní', buttons: [
         app('Discord', 'Discord'), app('Spotify', 'Spotify'), app('Steam', 'Steam'), app('Chrome', 'Google Chrome'),
@@ -269,6 +321,9 @@ function cleanSettings(s) {
     theme: THEMES.includes(s?.theme) ? s.theme : 'music',
     ambient: [0, 3, 5, 10, 20, 30].includes(s?.ambient) ? s.ambient : 10,
     keyboard: ['auto', 'on', 'off'].includes(s?.keyboard) ? s.keyboard : 'auto',
+    notify: ['full', 'name', 'off'].includes(s?.notify) ? s.notify : 'full',
+    muted: (Array.isArray(s?.muted) ? s.muted : []).filter((a) => typeof a?.id === 'string' && a.id).slice(0, 100)
+      .map((a) => ({ id: a.id.slice(0, 300), name: String(a.name ?? '').slice(0, 60) })),
     city: c && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { name: String(c.name ?? '').trim().slice(0, 40), lat, lon } : null,
   };
 }
@@ -347,7 +402,7 @@ function fingerprint(read) {
   };
 }
 const tabletVersion = fingerprint(() => crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, 'dashboard-os', 'setup.sh'))).digest('hex').slice(0, 12));
-const build = fingerprint(() => hash(Object.values(FILES).filter((f) => !f.startsWith('..'))
+const build = fingerprint(() => hash([...Object.values(FILES), ...PARTS].filter((f) => !f.startsWith('..'))
   .map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|')).slice(0, 12));
 
 // ---------- Mixer ----------
@@ -443,6 +498,45 @@ function refreshState() {
   return stateBusy;
 }
 
+// ---------- Notifications ----------
+// Kept only in memory. The tablet gets what the settings allow and nothing more.
+let notices = null, noticeAccess = true, noticeBusy = false, noticesSent = '';
+function noticeView() {
+  if (settings.notify === 'off' || !notices) return { access: noticeAccess, list: [] };
+  const muted = new Set(settings.muted.map((a) => a.id));
+  return { access: noticeAccess, list: [...notices.values()].filter((n) => !muted.has(n.app)).sort((a, b) => b.at - a.at).slice(0, 40)
+    .map((n) => (settings.notify === 'name' ? { ...n, title: '', text: '' } : n)) };
+}
+function sendNotices(fresh = []) {
+  const view = noticeView(), key = JSON.stringify(view);
+  if (key === noticesSent) return;
+  noticesSent = key;
+  for (const s of streams) s.write(sse({ ...view, fresh: view.list.map((n) => n.id).filter((id) => fresh.includes(id)) }, 'notices'));
+}
+async function watchNotices() {
+  if (noticeBusy || settings.notify === 'off') return;
+  noticeBusy = true;
+  try {
+    const r = await ask('notices', { all: !notices });
+    const first = !notices, here = new Set(r.ids);
+    noticeAccess = r.access;
+    notices ??= new Map();
+    const fresh = r.fresh.filter((n) => !notices.has(n.id));
+    for (const n of fresh) {
+      const [title = '', ...rest] = n.texts;
+      notices.set(n.id, { id: n.id, app: n.app, name: n.name || 'Windows', title: title.slice(0, 200), text: rest.join('\n').slice(0, 600), at: n.at });
+    }
+    for (const id of notices.keys()) if (!here.has(id)) notices.delete(id);
+    // What was waiting on the PC before the start is not news.
+    sendNotices(first ? [] : fresh.map((n) => n.id));
+  } catch { /* the helper restarts by itself; try again in a second */ } finally { noticeBusy = false; }
+}
+function noticeApps() {
+  const all = new Map(settings.muted.map((a) => [a.id, a.name]));
+  for (const n of notices?.values() ?? []) if (n.app) all.set(n.app, n.name);
+  return [...all].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+}
+
 // ---------- Pairing ----------
 const pin = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
 const hash = (t) => crypto.createHash('sha256').update(t).digest('hex');
@@ -463,8 +557,14 @@ function isLocalNetwork(addr) {
 // ---------- HTTP ----------
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.ttf': 'font/ttf' };
-const FILES = { '/': 'index.html', '/setup.sh': '../dashboard-os/setup.sh', '/check.sh': '../dashboard-os/check.sh' };
-for (const f of ['style.css', 'core.js', 'app.js', 'pages.js', 'discord.js', 'keyboard.js', 'icon.svg', 'fonts/Geist.ttf']) FILES['/' + f] = f;
+const FILES = { '/': 'index.html', '/editor': 'editor.html', '/setup.sh': '../dashboard-os/setup.sh', '/check.sh': '../dashboard-os/check.sh' };
+for (const f of ['style.css', 'editor.css', 'core.js', 'forms.js', 'notices.js', 'editor.js', 'app.js', 'pages.js', 'discord.js', 'keyboard.js', 'icon.svg', 'fonts/Geist.ttf']) FILES['/' + f] = f;
+// Forms that the panel and the editor share are put into both pages here.
+const PARTS = ['keyform.html', 'setform.html'];
+function pageFile(f) {
+  const data = fs.readFileSync(path.join(PUBLIC, f));
+  return f.endsWith('.html') ? Buffer.from(data.toString('utf8').replace(/<!-- ([a-z]+\.html) -->/g, (all, p) => (PARTS.includes(p) ? fs.readFileSync(path.join(PUBLIC, p), 'utf8') : all))) : data;
+}
 
 function send(res, code, body, headers = {}) {
   const raw = Buffer.isBuffer(body);
@@ -473,14 +573,20 @@ function send(res, code, body, headers = {}) {
   res.end(raw ? body : JSON.stringify(body));
 }
 
-function readBody(req) {
+function readRaw(req, limit) {
   return new Promise((resolve, reject) => {
     const parts = []; let size = 0;
-    req.on('data', (c) => { size += c.length; if (size > 200000) { reject(new Error('too-large')); req.destroy(); } else parts.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch { reject(new Error('Neplatný požadavek.')); } });
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('too-large')); req.destroy(); } else parts.push(c); });
+    req.on('end', () => resolve(Buffer.concat(parts)));
     req.on('error', reject);
   });
 }
+async function readBody(req) {
+  const raw = await readRaw(req, 200000);
+  try { return JSON.parse(raw.toString('utf8') || '{}'); } catch { throw new Error('Neplatný požadavek.'); }
+}
+// Screens other than this PC that have the panel open right now.
+const screens = () => new Set([...streams].map((s) => s.from).filter((a) => a !== '::1' && !a.startsWith('127.') && !addresses().includes(a))).size;
 
 async function handle(req, res) {
   if (!isLocalNetwork(req.socket.remoteAddress)) return send(res, 403, { error: 'Jen z domácí sítě.' });
@@ -489,9 +595,9 @@ async function handle(req, res) {
 
   if (req.method === 'GET' && Object.hasOwn(FILES, url.pathname)) {
     const f = FILES[url.pathname];
-    return send(res, 200, fs.readFileSync(path.join(PUBLIC, f)), { 'Content-Type': TYPES[path.extname(f)],
+    return send(res, 200, pageFile(f), { 'Content-Type': TYPES[path.extname(f)],
       ...(f.endsWith('.ttf') ? { 'Cache-Control': 'max-age=604800' } : {}),
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'" });
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'self'" });
   }
   // A custom header cannot be sent by another website without our consent, so it blocks cross-site presses.
   if (req.method !== 'GET' && req.headers['x-deck'] !== '1') return send(res, 403, { error: 'Neplatný požadavek.' });
@@ -514,7 +620,7 @@ async function handle(req, res) {
   if (!paired(req)) return send(res, 401, { error: 'pair' });
 
   switch (route) {
-    case 'GET /api/state': return send(res, 200, { ...state, tablet: tabletFor(plainAddress(req)), build: build(),
+    case 'GET /api/state': return send(res, 200, { ...state, tablet: tabletFor(plainAddress(req)), screens: screens(), build: build(),
       rev: hash(JSON.stringify(config)).slice(0, 12), srev: hash(JSON.stringify(settings)).slice(0, 12) });
     case 'GET /api/history': return send(res, 200, past);
     case 'GET /api/top': return send(res, 200, JSON.parse(await ask('top')));
@@ -524,6 +630,8 @@ async function handle(req, res) {
       const next = cleanSettings(await readBody(req));
       writeJson(SETTINGS_FILE, next);
       settings = next;
+      if (settings.notify === 'off') notices = null; else await watchNotices();
+      sendNotices();
       return send(res, 200, settings);
     }
     case 'GET /api/weather': return send(res, 200, await getWeather());
@@ -588,11 +696,30 @@ async function handle(req, res) {
       if (!knownApp(id)) return send(res, 404, { error: 'Neznámá aplikace.' });
       return send(res, 200, await icon(id), { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' });
     }
+    case 'GET /api/cover': {
+      const data = await cover(url.searchParams.get('app') || '');
+      return data ? send(res, 200, data, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' }) : send(res, 404, { error: 'Bez obalu.' });
+    }
+    case 'GET /api/image': {
+      const id = url.searchParams.get('id') || '', file = path.join(IMAGES, id);
+      if (!IMAGE_ID.test(id) || !fs.existsSync(file)) return send(res, 404, { error: 'Bez obrázku.' });
+      const data = fs.readFileSync(file);
+      return send(res, 200, data, { 'Content-Type': imageType(data), 'Cache-Control': 'private, max-age=31536000' });
+    }
+    case 'POST /api/image': return send(res, 200, { id: saveImage(await readRaw(req, 3000000)) });
+    case 'GET /api/notices/apps': return send(res, 200, { access: noticeAccess, apps: noticeApps() });
+    case 'GET /api/notices/icon': {
+      const id = url.searchParams.get('app') || '';
+      if (!noticeApps().some((a) => a.id === id)) return send(res, 404, { error: 'Neznámá aplikace.' });
+      return send(res, 200, await icon(id), { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' });
+    }
     case 'GET /api/art':
       return art ? send(res, 200, art.data, { 'Content-Type': art.type }) : send(res, 404, { error: 'Bez obalu.' });
     case 'GET /api/events':
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.from = plainAddress(req);
       res.write(sse(discord.snapshot()));
+      res.write(sse({ ...noticeView(), fresh: [] }, 'notices'));
       streams.add(res);
       res.on('close', () => streams.delete(res));
       return;
@@ -651,6 +778,7 @@ const FRIENDLY = {
   'discord-off': 'Discord na PC neběží nebo ještě není propojený.', 'discord-timeout': 'Discord neodpověděl včas.',
   'app-missing': 'Tahle aplikace už na PC není.', 'helper-timeout': 'PC neodpovědělo včas.', 'helper-stopped': 'Zkus to za chvilku znovu.',
   'no-media': 'Teď nic nehraje.', 'no-seek': 'Tenhle přehrávač přetáčení neumí.', 'output-failed': 'Výstup se nepodařilo přepnout.',
+  'too-large': 'Tenhle soubor je moc velký.',
   'type-blocked': 'Windows psaní do tohohle okna nepovolily.',
 };
 const server = http.createServer((req, res) => {
@@ -691,6 +819,7 @@ function addresses() {
   presser = startHelper();
   await loadApps();
   loadConfig();
+  dropImages();
   sampleCpu();
   setInterval(sampleCpu, 1000);
   watchGpu();
@@ -698,11 +827,13 @@ function addresses() {
   await refreshState();
   setInterval(refreshState, 1000);
   setInterval(remember, 1000);
+  setInterval(watchNotices, 1000);
   server.listen(PORT, HOST, () => {
     const list = HOST === '0.0.0.0' ? addresses() : [HOST];
     console.log('\n  Na tabletu otevři v prohlížeči:\n');
     for (const a of list) console.log(`     http://${a}:${PORT}`);
     console.log(`\n  PIN pro první připojení:  ${pin}\n`);
+    console.log(`  Úpravy panelu na tomhle PC:  http://localhost:${PORT}/editor\n`);
     console.log('  Tohle okno nech otevřené, dokud panel používáš.\n');
   });
 })().catch((e) => { console.error('Panel se nepodařilo spustit:', e.message); shutdown(1); });

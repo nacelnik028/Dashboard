@@ -43,6 +43,13 @@ const ICONS = {
   voice: '<path d="M5 10v4M9 6.5v11M13 9v6M17 4.5v15M21 10v4"/>',
   discord: '<path d="M8.5 6.5C6.8 6.8 5.3 7.5 5.3 7.5 3.5 10.5 3 14 3.2 17c1.5 1.2 3 1.8 4.5 2l1.2-2M15.5 6.5c1.7.3 3.2 1 3.2 1 1.8 3 2.3 6.5 2.1 9.5-1.5 1.2-3 1.8-4.5 2l-1.2-2M7.5 16.5c3 1.3 6 1.3 9 0M8.5 6.5c2.3-.5 4.7-.5 7 0"/><circle cx="9.2" cy="12.7" r="1.1" fill="currentColor"/><circle cx="14.8" cy="12.7" r="1.1" fill="currentColor"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.8a2.2 2.2 0 0 0 4 0"/>',
+  tiles: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  undo: '<path d="M8.5 5 4.5 9l4 4M5 9h9a5 5 0 0 1 0 10h-4"/>',
+  tablet: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M11 16.5h2"/>',
+  grip: '<path stroke-width="2.6" d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
+  trash: '<path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 10.5v6M13.5 10.5v6"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6A2 2 0 0 0 13.5 4H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M5.6 18.4l1.1-1.1M17.3 6.7l1.1-1.1"/>',
   cloud: '<path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.2 9.7 4.4 4.4 0 0 1 17 18.5z"/>',
   sunCloud: '<path d="M8.5 19.5a3.5 3.5 0 0 1-.3-7 4.8 4.8 0 0 1 9.2-.6 3.8 3.8 0 0 1-.2 7.6z"/><path d="M5.2 10.5a3.7 3.7 0 0 1 6-3.9M8.5 2.5v1M3.2 4.7l.8.8M1.8 9.5h1M13.8 4.7l-.8.8"/>',
@@ -212,4 +219,21 @@ function pictureColors(img) {
     return bins.filter((b) => b.w > 4).sort((a, b) => b.w - a.w).slice(0, 3)
       .map((b) => `rgb(${Math.round(b.r / b.w)} ${Math.round(b.g / b.w)} ${Math.round(b.b / b.w)})`);
   } catch { return []; }
+}
+
+// Square icons are a logo on a plain plate. Gives the plate's colour, or null when the edge is see-through or patterned.
+function plateColor(img) {
+  try {
+    const n = 48, c = document.createElement('canvas');
+    c.width = c.height = n;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, n, n);
+    const d = g.getImageData(0, 0, n, n).data, at = (x, y) => d.slice((y * n + x) * 4, (y * n + x) * 4 + 4), a = 5, b = n - 6;
+    const ring = [];
+    for (let i = a; i <= b; i++) ring.push(at(i, a), at(i, b), at(a, i), at(b, i));
+    if (ring.some((p) => p[3] < 250)) return null;
+    const mid = [0, 1, 2].map((k) => ring.reduce((s, p) => s + p[k], 0) / ring.length);
+    if (ring.some((p) => Math.abs(p[0] - mid[0]) + Math.abs(p[1] - mid[1]) + Math.abs(p[2] - mid[2]) > 36)) return null;
+    return `rgb(${mid.map(Math.round).join(' ')})`;
+  } catch { return null; }
 }

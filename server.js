@@ -57,7 +57,7 @@ function startHelper() {
   };
 }
 let reader = null, presser = null;
-const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam']);
+const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam', 'windows']);
 const ask = (cmd, args = {}, timeout = 15000) => (SLOW.has(cmd) ? reader : presser).ask(cmd, args, timeout);
 
 // ---------- Installed apps and icons ----------
@@ -411,11 +411,23 @@ function fingerprint(read) {
   };
 }
 const tabletVersion = fingerprint(() => crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, 'dashboard-os', 'setup.sh'))).digest('hex').slice(0, 12));
-const build = fingerprint(() => hash([...Object.values(FILES), ...PARTS].filter((f) => !f.startsWith('..'))
-  .map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|')).slice(0, 12));
 
 // ---------- Mixer ----------
 const programs = new Map([['system', 'system']]);
+// What can be shared in Discord. Only processes from the last list may be asked for.
+let shareable = new Set();
+async function openWindows() {
+  const list = JSON.parse(await ask('windows')).filter((w) => !/\\(discord\w*|applicationframehost)\.exe$/i.test(w.path));
+  shareable = new Set(list.map((w) => w.pid));
+  return list.map(({ path: file, name, title, ...w }) => {
+    const id = file && hash(file).slice(0, 16);
+    if (id) programs.set(id, file);
+    // Java and Python say nothing about the game or program they run, its window does.
+    const own = !name || /\\(java|javaw|python|pythonw)\.exe$/i.test(file) ? title : name;
+    // Titles may be private, so they follow the same choice as the texts of notifications.
+    return { ...w, id, name: own.slice(0, 80), title: settings.notify === 'full' && title !== own ? title.slice(0, 120) : '' };
+  });
+}
 async function mixer() {
   const m = JSON.parse(await ask('mixer'));
   m.apps = m.apps.map(({ path: file, ...a }) => {
@@ -569,10 +581,15 @@ const FILES = { '/': 'index.html', '/editor': 'editor.html', '/setup.sh': '../da
 for (const f of ['style.css', 'editor.css', 'core.js', 'forms.js', 'notices.js', 'editor.js', 'app.js', 'pages.js', 'discord.js', 'keyboard.js', 'icon.svg', 'fonts/Geist.ttf']) FILES['/' + f] = f;
 // Forms that the panel and the editor share are put into both pages here.
 const PARTS = ['keyform.html', 'setform.html'];
-function pageFile(f) {
+function readPage(f) {
   const data = fs.readFileSync(path.join(PUBLIC, f));
   return f.endsWith('.html') ? Buffer.from(data.toString('utf8').replace(/<!-- ([a-z]+\.html) -->/g, (all, p) => (PARTS.includes(p) ? fs.readFileSync(path.join(PUBLIC, p), 'utf8') : all))) : data;
 }
+
+// Read once at the start, so new files on the disk never meet a server that does not know them yet.
+const pages = new Map([...new Set(Object.values(FILES))].filter((f) => !f.startsWith('..')).map((f) => [f, readPage(f)]));
+const build = hash([...pages].map(([f, data]) => `${f}:${hash(data)}`).join('|')).slice(0, 12);
+const pageFile = (f) => pages.get(f) ?? readPage(f);
 
 function send(res, code, body, headers = {}) {
   const raw = Buffer.isBuffer(body);
@@ -628,7 +645,7 @@ async function handle(req, res) {
   if (!paired(req)) return send(res, 401, { error: 'pair' });
 
   switch (route) {
-    case 'GET /api/state': return send(res, 200, { ...state, tablet: tabletFor(plainAddress(req)), screens: screens(), build: build(),
+    case 'GET /api/state': return send(res, 200, { ...state, tablet: tabletFor(plainAddress(req)), screens: screens(), build,
       rev: hash(JSON.stringify(config)).slice(0, 12), srev: hash(JSON.stringify(settings)).slice(0, 12) });
     case 'GET /api/history': return send(res, 200, past);
     case 'GET /api/top': return send(res, 200, JSON.parse(await ask('top')));
@@ -757,6 +774,13 @@ async function handle(req, res) {
       const { from, sound } = await readBody(req);
       if (!SOUND.test(from) || !SOUND.test(sound)) return send(res, 400, { error: 'Neznámý zvuk.' });
       await discord.play(from, sound);
+      return send(res, 200, { ok: true });
+    }
+    case 'GET /api/windows': return send(res, 200, await openWindows());
+    case 'POST /api/discord/share': {
+      const { pid } = await readBody(req);
+      if (!shareable.has(pid)) return send(res, 400, { error: 'Tohle okno už není otevřené.' });
+      await discord.share(pid);
       return send(res, 200, { ok: true });
     }
     case 'POST /api/discord/setup': discord.setup(String((await readBody(req)).clientId ?? '')); return send(res, 200, { ok: true });

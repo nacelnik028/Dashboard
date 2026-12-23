@@ -109,8 +109,16 @@ function createDiscord({ file, onChange }) {
     if (mine !== generation || stopped) { s?.destroy(); return; }
     if (!s) { set('offline'); return again(5000); }
 
-    sock = s;
     listen(s, () => sock === s, receive);
+    use(s);
+    write(OP.HANDSHAKE, { v: 1, client_id: saved.clientId });
+  }
+
+  // Discord lets a program connect only a few times a minute and keeps further tries waiting,
+  // so until it answers nothing may look ready.
+  function use(s) {
+    sock = s;
+    set('connecting');
     s.on('close', () => {
       if (sock !== s) return;
       drop();
@@ -118,7 +126,6 @@ function createDiscord({ file, onChange }) {
       set('offline');
       again(3000);
     });
-    write(OP.HANDSHAKE, { v: 1, client_id: saved.clientId });
   }
 
   function receive(op, msg) {
@@ -216,7 +223,7 @@ function createDiscord({ file, onChange }) {
   const ASK_TIME = 300000;
   const unknownScope = (e) => /invalid_scope/i.test(e.message);
   const refusal = (e) => (e.message === 'discord-timeout' ? 'Potvrzení v Discordu vypršelo.'
-    : /access_denied/i.test(e.message) ? 'V Discordu jsi to nepotvrdil.' : `Propojení se nepovedlo: ${e.message}`);
+    : /access_denied/i.test(e.message) ? 'V Discordu jsi to nepotvrdil.' : e.message === 'discord-off' ? 'Discord na PC neběží.' : `Propojení se nepovedlo: ${e.message}`);
   // The window in Discord and the exchange of its answer for a login.
   async function consent(send, list) {
     const verifier = crypto.randomBytes(48).toString('base64url');
@@ -229,16 +236,15 @@ function createDiscord({ file, onChange }) {
 
   // Asks on a second connection. Discord signs a connection in only once, and dropping the first one
   // before the answer would give back a microphone muted from the panel.
-  async function askAside(args) {
-    const s = await openPipe();
-    if (!s) throw new Error('discord-off');
+  async function askAside(s, args) {
     let timer;
     try {
       return await new Promise((resolve, reject) => {
         timer = setTimeout(() => reject(new Error('discord-timeout')), ASK_TIME);
         s.on('close', () => reject(new Error('Discord spojení ukončil.')));
         listen(s, () => !s.destroyed, (op, msg) => {
-          if (op === OP.PING) write(OP.PONG, msg, s);
+          if (sock === s) receive(op, msg);
+          else if (op === OP.PING) write(OP.PONG, msg, s);
           else if (op === OP.CLOSE) reject(new Error(msg.message || 'Discord spojení ukončil.'));
           else if (msg.evt === 'READY') write(OP.FRAME, { cmd: 'AUTHORIZE', args, nonce: crypto.randomUUID() }, s);
           else if (msg.evt === 'ERROR') reject(new Error(msg.data?.message || 'Discord to odmítl.'));
@@ -246,7 +252,7 @@ function createDiscord({ file, onChange }) {
         });
         write(OP.HANDSHAKE, { v: 1, client_id: saved.clientId }, s);
       });
-    } finally { clearTimeout(timer); s.destroy(); }
+    } finally { clearTimeout(timer); }
   }
   // Already linked and only asking for the camera and sharing: a refusal must not cost the link there is.
   async function askMore() {
@@ -255,13 +261,22 @@ function createDiscord({ file, onChange }) {
     error = '';
     changed();
     const client = saved.clientId;
+    let s = null;
     try {
-      await consent(askAside, [...SCOPES, ...CAMERA, ...SHARE]);
+      s = await openPipe();
+      if (!s) throw new Error('discord-off');
+      await consent((args) => askAside(s, args), [...SCOPES, ...CAMERA, ...SHARE]);
       asking = false;
-      if (stopped || client !== saved.clientId) return;
-      keep = { mute, deaf };
-      connect();
+      if (stopped || client !== saved.clientId) { s.destroy(); return; }
+      // Goes on over the connection that got the answer; a new one could be kept waiting.
+      const before = { mute, deaf };
+      clearTimeout(retry);
+      drop();
+      keep = before;
+      use(s);
+      login();
     } catch (e) {
+      s?.destroy();
       asking = false;
       error = unknownScope(e) ? 'Discord kameru a sdílení pro panel nepovolil.' : refusal(e);
       changed();
@@ -361,10 +376,10 @@ function createDiscord({ file, onChange }) {
   const inCall = (what) => { need(); if (!channel) throw new Error(`${what} v hovoru.`); };
 
   // Turning sharing on opens a picker on the PC, so only an early refusal is worth waiting for.
-  async function toggle(cmd, rights) {
+  async function toggle(cmd, rights, args = {}) {
     inCall('Tohle jde jen');
     if (!may(rights)) throw new Error('Kameru a sdílení nejdřív povol na stránce Discord.');
-    const done = call(cmd, {}, { timeout: ASK_TIME });
+    const done = call(cmd, args, { timeout: ASK_TIME });
     done.catch(() => {});
     await Promise.race([done, new Promise((r) => setTimeout(r, 1500))]);
   }
@@ -451,6 +466,13 @@ function createDiscord({ file, onChange }) {
     },
     toggleCamera: () => toggle('TOGGLE_VIDEO', CAMERA),
     toggleShare: () => toggle('TOGGLE_SCREENSHARE', SHARE),
+    // Discord knows only a switch, so sharing that already runs would be turned off by this.
+    async share(pid) {
+      if (sharing) throw new Error('Už sdílíš. Nejdřív sdílení vypni.');
+      try { await toggle('TOGGLE_SCREENSHARE', SHARE, { pid }); } catch (e) {
+        throw e.code ? new Error('Discord tohle okno sdílet nechce. Zkus vybrat na PC.') : e;
+      }
+    },
     async setUser(id, { volume, silenced }) {
       need();
       const m = channel?.members.get(id);

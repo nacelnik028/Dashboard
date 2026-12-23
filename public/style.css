@@ -351,6 +351,15 @@ h2 { font-size: 19px; font-weight: 620; letter-spacing: -.01em; }
 .person:disabled { cursor: default; color: inherit; }
 .discord .callkeys { grid-template-columns: repeat(6, 1fr); }
 .discord .callkeys button { height: 66px; border-radius: 33px; font-size: 19px; }
+.sharelist { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-height: min(520px, 60dvh); overflow-y: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
+.pick { min-height: 74px; padding: 10px 16px; border-radius: 22px; background: var(--card); box-shadow: var(--edge); display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 14px; align-content: center; align-items: center; text-align: left; }
+.pick > :first-child { grid-row: 1 / span 2; width: 36px; height: 36px; font-size: 30px; }
+.pick img { width: 36px; height: 36px; object-fit: contain; }
+.pick .name, .pick .sub { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick .name { font-weight: 560; }
+.pick .name:last-child { grid-row: 1 / span 2; }
+.pick .sub { color: var(--soft); font-size: 15px; }
+.pick:active { background: var(--accent); color: var(--on-accent); }
 .board { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
 .board .guilds { flex: none; max-height: 104px; overflow-y: auto; scrollbar-width: none; }
 .sounds:not(.picklist) { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: grid; align-content: start; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); padding: 3px; margin: -3px; }
@@ -614,7 +623,7 @@ body:not(.desk) #fUpload { display: none; }
   .dock { gap: 8px; }
   .dock .slider { height: 50px; }
   .themes { grid-template-columns: 1fr 1fr; }
-  .picklist { grid-template-columns: 1fr; }
+  .picklist, .sharelist { grid-template-columns: 1fr; }
   .segment { grid-auto-flow: row; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; animation: none !important; } }

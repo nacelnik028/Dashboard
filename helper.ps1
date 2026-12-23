@@ -148,6 +148,16 @@ public static class Deck {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
   static extern bool QueryFullProcessImageName(IntPtr h, uint flags, StringBuilder name, ref uint size);
   [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+  delegate bool WindowProc(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(WindowProc each, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint what);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
+  [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder text, int size);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
   static extern int SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid iid,
     [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
@@ -238,6 +248,30 @@ public static class Deck {
     if (t == "" || t.Length > 40) t = Path.GetFileNameWithoutExtension(path);
     titles[path] = t;
     return t;
+  }
+
+  // Programs with a window a person can see, the one in front first; one entry for each process.
+  public static string Windows() {
+    var o = new StringBuilder("[");
+    var seen = new HashSet<uint>();
+    IntPtr desktop = GetShellWindow();
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      // Skips owned windows (4 = owner), tool windows and those Windows only pretends to show (14 = cloaked).
+      if (h == desktop || !IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || (GetWindowLong(h, -20) & 0x80) != 0) return true;
+      int hidden;
+      if (DwmGetWindowAttribute(h, 14, out hidden, 4) == 0 && hidden != 0) return true;
+      var t = new StringBuilder(300);
+      if (GetWindowText(h, t, t.Capacity) == 0) return true;
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (!seen.Add(pid)) return true;
+      string path = PathOf(pid);
+      if (o.Length > 1) o.Append(',');
+      o.Append("{\"pid\":").Append(pid).Append(",\"path\":").Append(Q(path)).Append(",\"name\":").Append(Q(path == "" ? "" : TitleOf(path)))
+       .Append(",\"title\":").Append(Q(t.ToString())).Append(",\"small\":").Append(IsIconic(h) ? "true" : "false").Append('}');
+      return true;
+    }, IntPtr.Zero);
+    return o.Append(']').ToString();
   }
 
   static Dictionary<uint, long> lastTimes = new Dictionary<uint, long>();
@@ -615,6 +649,7 @@ function Invoke-Request($r) {
     'seek'   { Set-Position ([double]$r.position); return $true }
     'top'    { return [Deck]::Top() }
     'drives' { return [Deck]::Drives() }
+    'windows' { return [Deck]::Windows() }
     'screenoff' { [Deck]::ScreenOff(); return $true }
     'sleep'  { [Deck]::Sleep(); return $true }
     'power'  { $null = [Diagnostics.Process]::Start((Join-Path $env:SystemRoot 'System32\shutdown.exe'), [string]$r.flags); return $true }

@@ -185,6 +185,7 @@ async function act(action) {
 async function press(b, k) {
   if (b.type === 'action' && RISKY[b.action] && !(await sure(...RISKY[b.action]))) return;
   if (b.type === 'series' && b.steps.some((s) => RISKY[findButton(s.button)?.action]) && !(await sure(`Spustit ${b.label}?`, 'Série PC uspí, restartuje nebo vypne.', 'Spustit'))) return;
+  if (b.type === 'action' && (b.action === 'discordCamera' || b.action === 'discordShare') && dc.channel) return callKey(b.action);
   k.classList.add('busy');
   try { await api('POST', '/api/press', { id: b.id }); k.classList.add('done'); setTimeout(() => k.classList.remove('done'), 450); poll(); }
   catch (e) { fail(e); } finally { k.classList.remove('busy'); }

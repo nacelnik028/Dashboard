@@ -203,8 +203,35 @@ async function callKey(action) {
     if (await sure('Povolit kameru a sdílení?', 'Na PC vyskočí okno Discordu, kde to jednou potvrdíš.', 'Povolit')) tell('/api/discord/authorize', {});
     return;
   }
-  if (action === 'discordShare' && !dc.sharing) toast('Na PC vyber, co chceš sdílet.');
+  if (action === 'discordShare' && !dc.sharing) return openShare();
   act(action);
+}
+function shareOnPc() {
+  $('share').close();
+  toast('Na PC vyber, co chceš sdílet.');
+  act('discordShare');
+}
+async function shareWindow(w) {
+  $('share').close();
+  toast('Spouštím sdílení: ' + w.name);
+  if (!(await tell('/api/discord/share', { pid: w.pid }))) return;
+  setTimeout(() => { if (dc.channel && !dc.sharing) toast('Sdílení se nespustilo. Zkus to vybrat na PC.'); }, 6000);
+}
+// Discord takes a program to share, but not a whole screen; that one can be picked only on the PC.
+async function openShare() {
+  let list;
+  try { list = await api('GET', '/api/windows'); } catch (e) { if (e.message !== 'pair') shareOnPc(); return; }
+  if (document.querySelector('dialog[open]')) return;
+  const row = (pic, name, sub, run) => {
+    const b = el('button', 'pick', pic, el('span', 'name', name));
+    if (sub) b.append(el('span', 'sub', sub));
+    b.onclick = run;
+    return b;
+  };
+  $('shareList').replaceChildren(
+    ...list.map((w) => row(w.id ? appIcon(w) : svg('desktop'), w.name, [w.small && 'minimalizované', w.title].filter(Boolean).join(', '), () => shareWindow(w))),
+    row(svg('share'), 'Celá obrazovka', 'vybereš na PC', shareOnPc));
+  $('share').showModal();
 }
 
 function setupForm() {
@@ -257,7 +284,7 @@ async function paintPage() {
       box.replaceChildren(notice('Propojit Discord', 'Na PC vyskočí okno Discordu, kde propojení potvrdíš.', el('div', 'row', go, other)));
     } else if (view === 'waiting') box.replaceChildren(notice('Potvrď to v Discordu', 'Na PC čeká okno s žádostí o přístup.'));
     else if (view === 'offline') box.replaceChildren(notice('Discord na PC neběží', 'Zapni ho a panel se připojí sám.'));
-    else if (view === 'connecting') box.replaceChildren(notice('Připojuji se k Discordu', ''));
+    else if (view === 'connecting') box.replaceChildren(notice('Připojuji se k Discordu', 'Může to trvat i půl minuty.'));
     else if (view === 'call') {
       const other = el('button', 'quiet', 'Jiný kanál');
       other.onclick = () => { browsing = true; paintPage(); };

@@ -69,8 +69,10 @@ Pokračuj, jen když je všechno **OK** a dotyk funguje.
 
 - **Windows:** vyber je v nabídce při startu, máš na to 5 sekund. Nabídka neumí dotyk, takže je potřeba klávesnice.
 - **Vypnutí:** tlačítko napájení.
-- **Úprava tlačítek:** klávesnice na obrazovce tu není. Otevři si na PC `http://localhost:8420` a uprav je tam, tablet si změny sám načte.
+- **Úprava tlačítek:** přímo na tabletu, panel má vlastní klávesnici na obrazovce. Jde to i na PC na `http://localhost:8420`.
+- **Baterka:** její stav je vidět na panelu vlevo dole.
 - **Jas, velikost, adresa PC:** `/etc/dashboard.conf`. V routeru nastav PC pevnou adresu, ať se nemění.
 - **Běžná plocha:** v nabídce při startu vyber **Bezna plocha**. Bez restartu: `Ctrl+Alt+F2`, přihlásit se, `sudo systemctl isolate graphical.target`. Natrvalo ji vrátí `sudo bash setup.sh --undo`.
-- **Nová verze:** v běžné ploše stáhni a spusť `setup.sh` znovu, stejně jako poprvé.
+- **Nová verze:** po každém zapnutí se tablet podívá na GitHub a jinou verzi `setup.sh` si sám nainstaluje. Bez internetu
+  zůstane u staré. Jak to dopadlo, ukáže v běžné ploše `journalctl -b -u dashboard-update`. Ručně: stáhni a spusť `setup.sh` znovu.
 - **Když je obrazovka černá:** restartuj, vyber **Bezna plocha** a v Terminálu spusť `journalctl -b -1 -u dashboard`.

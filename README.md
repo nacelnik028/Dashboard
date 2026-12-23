@@ -11,15 +11,28 @@ Dotykový panel s tlačítky a údaji o PC. Aplikace běží na PC, tablet ji je
 
 Aby tablet nezhasínal: Nastavení → Systém → Napájení → vypnutí obrazovky **Nikdy** (při napájení).
 
+## Co panel umí
+
+- **Domů:** hodiny, počasí, hudba, hovor na Discordu, vytížení PC, baterka tabletu a tvoje tlačítka.
+- **Zvuk:** hlasitost každé aplikace zvlášť a přepnutí výstupu, třeba ze sluchátek na monitor.
+- **Výkon:** grafy procesoru, grafiky a paměti, síť, disky a co nejvíc zatěžuje PC.
+- **Ovládání:** touchpad pro myš na PC, psaní do PC a často používané klávesy.
+- **Časovač:** odpočet s upozorněním a stopky.
+- **Klidový režim:** když se nikdo ničeho nedotkne, zůstanou jen hodiny a hudba.
+
+Barvy, město pro počasí, klidový režim a klávesnice na obrazovce se nastavují ozubeným kolem.
+
 ## Úprava tlačítek
 
-Ťukni na **Upravit** a pak na tlačítko, které chceš změnit. Ťuknutím na název otevřené stránky ji přejmenuješ nebo smažeš.
+Ťukni na **Upravit** a pak na tlačítko, které chceš změnit. Přetažením ho přesuneš. Ťuknutím na název otevřené stránky ji
+přejmenuješ nebo smažeš.
 
-Tlačítko umí spustit aplikaci, otevřít web, stisknout klávesovou zkratku nebo jednu z připravených funkcí.
+Tlačítko umí spustit aplikaci, otevřít web, stisknout klávesovou zkratku, napsat text, připojit se do hovoru, spustit jednu
+z připravených funkcí nebo víc tlačítek po sobě.
 
 ## Discord
 
-Panel ukazuje hovor, kdo mluví, a umí ztlumit mikrofon i zvuk, odejít, přepnout kanál a změnit hlasitost lidí.
+Panel ukazuje hovor, kdo mluví a kdo je ztlumený nebo neslyší, a umí ztlumit mikrofon i zvuk, odejít, přepnout kanál a změnit hlasitost lidí.
 
 Jednou je potřeba ho propojit. Nejlíp na PC, na adrese `http://localhost:8420`, stránka **Discord**:
 
@@ -32,6 +45,14 @@ Kanál, kam chodíš nejčastěji, si můžeš dát jako tlačítko: **Upravit �
 Když panel zavřeš, Discord podle své dokumentace vrátí hlasová nastavení, která panel změnil. Po ztlumení z panelu tedy
 může být mikrofon po jeho zavření zase zapnutý.
 
+## Nová verze
+
+Vzhled i funkce bere tablet z PC. Po změně souborů na PC zavři okno `start.cmd` a spusť ho znovu, tablet se načte sám.
+
+Systém tabletu (`dashboard-os/setup.sh`) se aktualizuje z GitHubu: tablet se tam po každém zapnutí podívá a jinou verzi si
+nainstaluje. Stačí ji nahrát do větve `main`. Skript na tabletu běží jako správce, takže kdo může zapisovat do repozitáře,
+ovládá tablet. Účet na GitHubu si chraň dvoufázovým přihlášením.
+
 ## Samostatný systém na tabletu
 
 Jak z tabletu udělat zařízení jen na dashboard (vedle Windows): [dashboard-os/README.md](dashboard-os/README.md).
@@ -43,4 +64,6 @@ Jak z tabletu udělat zařízení jen na dashboard (vedle Windows): [dashboard-o
 - Zkratky nedojdou do programů spuštěných jako správce.
 - Spojení není šifrované, používej ho jen v domácí síti. Z internetu se panel připojit nenechá.
 - Přihlášení k Discordu je v `data/discord.json`. Složku `data` nikam nenahrávej (Git ji vynechává).
-- Tlačítka jsou v `data/config.json`. Smazáním `data/pairing.json` a restartem odpojíš všechny tablety.
+- Počasí je z Open-Meteo. Dokud si nevybereš město, nikam se nic neposílá.
+- Baterku tabletu posílá jen samostatný systém (viz výš), z Windows na tabletu ne.
+- Tlačítka jsou v `data/config.json`, nastavení v `data/settings.json`. Smazáním `data/pairing.json` a restartem odpojíš všechny tablety.

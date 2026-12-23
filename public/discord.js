@@ -1,5 +1,5 @@
 'use strict';
-// Discord page, call strip in the side panel and channel picker. Shares helpers with app.js.
+// Discord page, call strip in the side panel and channel picker. Shares helpers with core.js and app.js.
 let dc = { status: 'offline', recent: [] };
 let stream = null, browsing = false, guilds = null, openGuild = '', talkingTo = null;
 
@@ -7,14 +7,6 @@ function listen() {
   stream?.close();
   stream = new EventSource('/api/events');
   stream.addEventListener('discord', (e) => { dc = JSON.parse(e.data); paintDiscord(); });
-}
-
-function el(tag, cls, ...kids) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  e.append(...kids);
-  if (tag === 'button') e.type = 'button';
-  return e;
 }
 
 async function tell(url, body) {
@@ -50,11 +42,21 @@ function people(box, make) {
   }
 }
 
+// Home screen: a face with its name and, when it applies, a muted or deafened mark.
+const stateText = (m) => (m.deaf ? ', neslyší' : m.muted ? ', ztlumený' : '');
+function mate(m) {
+  const f = face2(m), box = el('span', 'mate', f, el('small', '', m.name));
+  if (m.deaf || m.muted) { box.classList.add('quieted'); box.append(el('span', 'mark', svg(m.deaf ? 'phonesOff' : 'micOff'))); }
+  box.setAttribute('role', 'img');
+  box.setAttribute('aria-label', m.name + stateText(m));
+  return box;
+}
+
 function personTile(m) {
   const t = el('button', 'person', face2(m), el('span', 'name', m.name));
   if (m.deaf || m.muted) t.append(el('span', 'badge', svg(m.deaf ? 'phonesOff' : 'micOff')));
   if (m.silenced) t.classList.add('silenced');
-  t.setAttribute('aria-label', m.name + (m.deaf ? ', neslyší' : m.muted ? ', ztlumený' : ''));
+  t.setAttribute('aria-label', m.name + stateText(m));
   if (m.id === dc.me) t.disabled = true;
   else t.onclick = () => openPerson(m.id);
   return t;
@@ -69,8 +71,7 @@ function openPerson(id) {
   $('person').showModal();
 }
 function paintPerson(m) {
-  $('personVol').value = m.volume;
-  $('personVol').style.setProperty('--fill', m.volume / 2 + '%');
+  personVol.set(m.volume);
   $('personNum').textContent = m.volume + ' %';
   $('personMute').textContent = m.silenced ? 'Zase poslouchat' : 'Ztlumit pro mě';
 }
@@ -150,7 +151,7 @@ function notice(title, text, ...extra) {
 
 let shown = '', changing = false;
 async function paintPage() {
-  if (page !== 'discord' || !config) return;
+  if (where !== 'discord' || !config) return;
   const inCall = dc.status === 'ready' && dc.channel;
   const view = changing && dc.status === 'authorize' ? 'setup' : dc.status !== 'ready' ? dc.status : inCall && !browsing ? 'call' : 'browse';
   // Which view this is, plus whatever it draws only once.
@@ -171,9 +172,16 @@ async function paintPage() {
     else if (view === 'call') {
       const other = el('button', 'quiet', 'Jiný kanál');
       other.onclick = () => { browsing = true; paintPage(); };
+      const keys = el('div', 'callkeys');
+      for (const [action, label] of [['discordMute', 'Ztlumit se'], ['discordDeaf', 'Vypnout zvuk'], ['discordLeave', 'Odejít']]) {
+        const b = el('button', action === 'discordLeave' ? 'hang' : '', el('span', 'ico'), el('span', '', label));
+        b.dataset.call = action;
+        b.onclick = () => act(action);
+        keys.append(b);
+      }
       box.replaceChildren(
-        el('header', 'callhead', el('h2', '', dc.channel.name), el('span', '', dc.channel.guild), other),
-        el('div', 'people'));
+        el('header', 'head', el('h1', '', dc.channel.name), el('span', 'soft', dc.channel.guild), el('span', 'grow'), other),
+        el('div', 'people'), keys);
     } else {
       const b = await browser();
       if (shown !== key) return;
@@ -187,6 +195,11 @@ async function paintPage() {
   }
   const list = box.querySelector('.people');
   if (list) people(list, personTile);
+  for (const b of box.querySelectorAll('[data-call]')) {
+    const off = b.dataset.call === 'discordMute' ? dc.mute : b.dataset.call === 'discordDeaf' && dc.deaf;
+    b.classList.toggle('off', !!off);
+    setIcon(b.firstChild, b.dataset.call === 'discordLeave' ? 'leave' : b.dataset.call === 'discordMute' ? (off ? 'micOff' : 'mic') : off ? 'phonesOff' : 'phones');
+  }
 }
 
 function paintDiscord() {
@@ -195,10 +208,13 @@ function paintDiscord() {
   if (!dc.channel) browsing = false;
   const on = dc.status === 'ready' && !!dc.channel;
   $('voice').hidden = !on;
+  $('v-home').classList.toggle('incall', on);
+  $('v-home').classList.toggle('crowd', on && dc.channel.members.length > 4);
+  badge('discord', on);
   if (on) {
     $('voiceName').textContent = dc.channel.name;
     $('voiceGuild').textContent = dc.channel.guild;
-    people($('voiceFaces'), face2);
+    people($('voiceFaces'), mate);
     $('dMute').classList.toggle('off', dc.mute);
     setIcon($('dMute'), dc.mute ? 'micOff' : 'mic');
     $('dDeaf').classList.toggle('off', dc.deaf);
@@ -206,7 +222,7 @@ function paintDiscord() {
   }
   const m = talkingTo && dc.channel?.members.find((x) => x.id === talkingTo);
   if ($('person').open && !m) $('person').close();
-  else if (m && !personSending) paintPerson(m);
+  else if (m && !personVol.held && sendPerson.quiet()) paintPerson(m);
   paintPage();
   paintKeys();
 }
@@ -232,20 +248,11 @@ async function showVoiceFields(b) {
 }
 
 // ---------- Wiring ----------
-let personSending = false, personNext = null;
+const sendPerson = pump((v) => api('POST', '/api/discord/user', { user: talkingTo, volume: v }));
+const personVol = slider($('personVol'), { max: 200, step: 5, onInput: (v) => { $('personNum').textContent = v + ' %'; sendPerson(v); } });
 function initDiscord() {
-  $('voiceOpen').onclick = () => { page = 'discord'; render(); };
+  $('voiceOpen').onclick = () => go('discord');
   $('fGuild').onchange = () => fillChannels($('fChannel'), $('fGuild').value).catch(fail);
-  $('personVol').addEventListener('input', async () => {
-    personNext = Number($('personVol').value);
-    $('personVol').style.setProperty('--fill', personNext / 2 + '%');
-    $('personNum').textContent = personNext + ' %';
-    if (personSending) return;
-    personSending = true;
-    try {
-      while (personNext !== null) { const v = personNext; personNext = null; await api('POST', '/api/discord/user', { user: talkingTo, volume: v }); }
-    } catch (e) { fail(e); } finally { personSending = false; }
-  });
   $('personMute').onclick = () => {
     const m = dc.channel?.members.find((x) => x.id === talkingTo);
     if (m) tell('/api/discord/user', { user: m.id, silenced: !m.silenced });

@@ -8,26 +8,107 @@ $reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf
 $writer = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8)
 $writer.AutoFlush = $true
 
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing, System.Core -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
+using System.Text;
 
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
 class MMDeviceEnumeratorCom { }
 
 [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDeviceEnumerator {
-  [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
+  [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IMMDeviceCollection devices);
   [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
 }
 
 [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDevice {
   [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+  [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
+  [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
 }
+
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceCollection {
+  [PreserveSig] int GetCount(out uint n);
+  [PreserveSig] int Item(uint i, out IMMDevice device);
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+struct PROPERTYKEY { public Guid fmtid; public uint pid; }
+[StructLayout(LayoutKind.Sequential)]
+struct PROPVARIANT { public ushort vt; public ushort r1, r2, r3; public IntPtr p; public IntPtr p2; }
+
+[ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPropertyStore {
+  [PreserveSig] int GetCount(out uint n);
+  [PreserveSig] int GetAt(uint i, out PROPERTYKEY key);
+  [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+}
+
+[ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionManager2 {
+  [PreserveSig] int GetAudioSessionControl(IntPtr id, int flags, out IntPtr c);
+  [PreserveSig] int GetSimpleAudioVolume(IntPtr id, int flags, out IntPtr v);
+  [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator e);
+}
+[ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionEnumerator {
+  [PreserveSig] int GetCount(out int n);
+  [PreserveSig] int GetSession(int i, [MarshalAs(UnmanagedType.IUnknown)] out object s);
+}
+[ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionControl2 {
+  [PreserveSig] int GetState(out int state);
+  [PreserveSig] int GetDisplayName(out IntPtr s);
+  [PreserveSig] int SetDisplayName(IntPtr s, IntPtr g);
+  [PreserveSig] int GetIconPath(out IntPtr s);
+  [PreserveSig] int SetIconPath(IntPtr s, IntPtr g);
+  [PreserveSig] int GetGroupingParam(out Guid g);
+  [PreserveSig] int SetGroupingParam(IntPtr g, IntPtr c);
+  [PreserveSig] int RegisterAudioSessionNotification(IntPtr n);
+  [PreserveSig] int UnregisterAudioSessionNotification(IntPtr n);
+  [PreserveSig] int GetSessionIdentifier(out IntPtr s);
+  [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr s);
+  [PreserveSig] int GetProcessId(out uint pid);
+  [PreserveSig] int IsSystemSoundsSession();
+}
+[ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ISimpleAudioVolume {
+  [PreserveSig] int SetMasterVolume(float v, ref Guid ctx);
+  [PreserveSig] int GetMasterVolume(out float v);
+  [PreserveSig] int SetMute(int mute, ref Guid ctx);
+  [PreserveSig] int GetMute(out int mute);
+}
+[ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioMeterInformation {
+  [PreserveSig] int GetPeakValue(out float peak);
+}
+
+[ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
+class PolicyConfigCom { }
+[ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPolicyConfig {
+  [PreserveSig] int U1(); [PreserveSig] int U2(); [PreserveSig] int U3(); [PreserveSig] int U4(); [PreserveSig] int U5();
+  [PreserveSig] int U6(); [PreserveSig] int U7(); [PreserveSig] int U8(); [PreserveSig] int U9(); [PreserveSig] int U10();
+  [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+}
+
+[StructLayout(LayoutKind.Sequential)]
+struct KEYBDINPUT { public ushort vk; public ushort scan; public uint flags; public uint time; public IntPtr extra; }
+// The union in INPUT is as large as MOUSEINPUT, so pad the keyboard variant to that size.
+[StructLayout(LayoutKind.Sequential)]
+struct KEYINPUT { public uint type; public KEYBDINPUT ki; public long pad; }
+[StructLayout(LayoutKind.Sequential)]
+struct LASTINPUTINFO { public uint size; public uint time; }
 
 [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IAudioEndpointVolume {
@@ -59,6 +140,17 @@ public static class Deck {
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern bool LockWorkStation();
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
+  [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, KEYINPUT[] inputs, int size);
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("powrprof.dll")] static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
+  [DllImport("ole32.dll")] static extern int PropVariantClear(ref PROPVARIANT v);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+  static extern bool QueryFullProcessImageName(IntPtr h, uint flags, StringBuilder name, ref uint size);
+  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
   static extern int SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid iid,
     [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
@@ -117,6 +209,238 @@ public static class Deck {
     }
   }
   public static void Lock() { LockWorkStation(); }
+
+  // ----- JSON written by hand: ConvertTo-Json in PowerShell 5.1 is too slow for live meters -----
+  static string Q(string s) {
+    var b = new StringBuilder("\"");
+    foreach (char c in s ?? "") {
+      if (c == '"' || c == '\\') b.Append('\\').Append(c);
+      else if (c < 32) b.Append("\\u").Append(((int)c).ToString("x4"));
+      else b.Append(c);
+    }
+    return b.Append('"').ToString();
+  }
+  static string N(double d) { return Math.Round(d, 3).ToString(CultureInfo.InvariantCulture); }
+
+  // ----- Processes -----
+  static readonly Dictionary<uint, string> paths = new Dictionary<uint, string>();
+  static readonly Dictionary<string, string> titles = new Dictionary<string, string>();
+  static string PathOf(uint pid) {
+    IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+    if (h == IntPtr.Zero) return "";
+    try {
+      var b = new StringBuilder(1024); uint n = 1024;
+      return QueryFullProcessImageName(h, 0, b, ref n) ? b.ToString() : "";
+    } finally { CloseHandle(h); }
+  }
+  static string TitleOf(string path) {
+    string t;
+    if (titles.TryGetValue(path, out t)) return t;
+    t = "";
+    try { t = (FileVersionInfo.GetVersionInfo(path).FileDescription ?? "").Trim(); } catch { }
+    if (t == "" || t.Length > 40) t = Path.GetFileNameWithoutExtension(path);
+    titles[path] = t;
+    return t;
+  }
+
+  static Dictionary<uint, long> lastTimes = new Dictionary<uint, long>();
+  static long lastStamp = 0;
+  class Usage { public string Name; public double Cpu; public long Mem; public int Count; }
+  // Apps by CPU share and memory since the previous call; processes of one program are added up.
+  public static string Top() {
+    var times = new Dictionary<uint, long>();
+    var sum = new Dictionary<string, Usage>();
+    long now = Stopwatch.GetTimestamp();
+    double span = (now - lastStamp) / (double)Stopwatch.Frequency * 1e7 * Environment.ProcessorCount;
+    foreach (var p in Process.GetProcesses()) {
+      using (p) {
+        uint pid = (uint)p.Id;
+        if (pid == 0) continue;
+        string path = "", name = p.ProcessName;
+        long used = 0;
+        IntPtr h = OpenProcess(0x1000, false, pid);
+        if (h != IntPtr.Zero) {
+          try {
+            long c, e, k, u;
+            if (GetProcessTimes(h, out c, out e, out k, out u)) times[pid] = used = k + u;
+            var b = new StringBuilder(1024); uint n = 1024;
+            if (QueryFullProcessImageName(h, 0, b, ref n)) path = b.ToString();
+          } finally { CloseHandle(h); }
+        }
+        if (path != "") name = TitleOf(path);
+        Usage x;
+        if (!sum.TryGetValue(name, out x)) sum[name] = x = new Usage { Name = name };
+        long before;
+        if (lastStamp != 0 && lastTimes.TryGetValue(pid, out before) && used > before) x.Cpu += 100.0 * (used - before) / span;
+        try { x.Mem += p.WorkingSet64; } catch { }
+        x.Count++;
+      }
+    }
+    lastTimes = times; lastStamp = now;
+    var list = new List<Usage>(sum.Values);
+    list.Sort(delegate(Usage a, Usage b) { return (b.Cpu * 4e7 + b.Mem).CompareTo(a.Cpu * 4e7 + a.Mem); });
+    var o = new StringBuilder("[");
+    for (int i = 0; i < list.Count && i < 8; i++) {
+      if (i > 0) o.Append(',');
+      o.Append("{\"name\":").Append(Q(list[i].Name)).Append(",\"cpu\":").Append(N(list[i].Cpu))
+       .Append(",\"mem\":").Append(N(list[i].Mem / 1073741824.0)).Append('}');
+    }
+    return o.Append(']').ToString();
+  }
+
+  // Bytes received and sent by the adapters that lead to the internet.
+  public static string Net() {
+    long rx = 0, tx = 0;
+    foreach (var n in NetworkInterface.GetAllNetworkInterfaces()) {
+      if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+      try {
+        if (n.GetIPProperties().GatewayAddresses.Count == 0) continue;
+        var s = n.GetIPStatistics(); rx += s.BytesReceived; tx += s.BytesSent;
+      } catch { }
+    }
+    return "[" + rx.ToString(CultureInfo.InvariantCulture) + "," + tx.ToString(CultureInfo.InvariantCulture) + "]";
+  }
+  public static string Drives() {
+    var o = new StringBuilder("[");
+    foreach (var d in DriveInfo.GetDrives()) {
+      try {
+        if (d.DriveType != DriveType.Fixed || !d.IsReady || d.TotalSize == 0 || d.DriveFormat == "FAT32") continue; // FAT32 = cloud drives
+        if (o.Length > 1) o.Append(',');
+        o.Append("{\"name\":").Append(Q(d.Name.TrimEnd('\\'))).Append(",\"label\":").Append(Q(d.VolumeLabel))
+         .Append(",\"free\":").Append(N(d.TotalFreeSpace / 1073741824.0)).Append(",\"total\":").Append(N(d.TotalSize / 1073741824.0)).Append('}');
+      } catch { }
+    }
+    return o.Append(']').ToString();
+  }
+  public static int IdleSeconds() {
+    var i = new LASTINPUTINFO(); i.size = 8;
+    return GetLastInputInfo(ref i) ? (int)(unchecked((uint)Environment.TickCount - i.time) / 1000) : 0;
+  }
+
+  // ----- Mixer -----
+  class Session { public bool Active; public string Path; public ISimpleAudioVolume Vol; public IAudioMeterInformation Meter; }
+  static List<Session> sessions = new List<Session>();
+  static string outputs = "[]";
+  static DateTime scanned = DateTime.MinValue;
+  static IAudioMeterInformation master;
+
+  static string DeviceName(IMMDevice d) {
+    IPropertyStore st;
+    if (d.OpenPropertyStore(0, out st) != 0) return "";
+    var key = new PROPERTYKEY(); key.fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"); key.pid = 14;
+    PROPVARIANT v;
+    if (st.GetValue(ref key, out v) != 0) return "";
+    string s = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "";
+    PropVariantClear(ref v);
+    return s;
+  }
+
+  static void Scan() {
+    scanned = DateTime.UtcNow;
+    var found = new List<Session>();
+    var o = new StringBuilder("[");
+    var e = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+    IMMDevice def; string defId = "";
+    master = null;
+    if (e.GetDefaultAudioEndpoint(0, 0, out def) == 0 && def != null) {
+      def.GetId(out defId);
+      var mid = typeof(IAudioMeterInformation).GUID; object mo;
+      if (def.Activate(ref mid, 23, IntPtr.Zero, out mo) == 0) master = (IAudioMeterInformation)mo;
+    }
+    IMMDeviceCollection all;
+    if (e.EnumAudioEndpoints(0, 1, out all) == 0) {
+      uint n; all.GetCount(out n);
+      for (uint i = 0; i < n; i++) {
+        IMMDevice d; if (all.Item(i, out d) != 0) continue;
+        string id; d.GetId(out id);
+        if (o.Length > 1) o.Append(',');
+        o.Append("{\"id\":").Append(Q(id)).Append(",\"name\":").Append(Q(DeviceName(d)))
+         .Append(",\"current\":").Append(id == defId ? "true" : "false").Append('}');
+        var iid = typeof(IAudioSessionManager2).GUID; object mo;
+        if (d.Activate(ref iid, 23, IntPtr.Zero, out mo) != 0) continue;
+        IAudioSessionEnumerator se; if (((IAudioSessionManager2)mo).GetSessionEnumerator(out se) != 0) continue;
+        int c; se.GetCount(out c);
+        for (int j = 0; j < c; j++) {
+          object so; if (se.GetSession(j, out so) != 0) continue;
+          var ctl = so as IAudioSessionControl2;
+          if (ctl == null) continue;
+          int state; ctl.GetState(out state);
+          if (state == 2) continue;
+          uint pid; ctl.GetProcessId(out pid);
+          string path = ctl.IsSystemSoundsSession() == 0 ? "system" : PathOf(pid);
+          if (path == "") continue;
+          found.Add(new Session { Active = state == 1, Path = path, Vol = (ISimpleAudioVolume)so, Meter = so as IAudioMeterInformation });
+        }
+      }
+    }
+    sessions = found;
+    outputs = o.Append(']').ToString();
+  }
+
+  public static string Mixer() {
+    if ((DateTime.UtcNow - scanned).TotalSeconds > 1.5) Scan();
+    var order = new List<string>();
+    var vol = new Dictionary<string, float>(); var peak = new Dictionary<string, float>(); var muted = new Dictionary<string, bool>(); var live = new HashSet<string>();
+    foreach (var s in sessions) {
+      float v = 0, p = 0; int m = 0;
+      if (s.Vol.GetMasterVolume(out v) != 0) continue;
+      if (s.Active) live.Add(s.Path);
+      s.Vol.GetMute(out m);
+      if (s.Meter != null) s.Meter.GetPeakValue(out p);
+      if (!vol.ContainsKey(s.Path)) { order.Add(s.Path); vol[s.Path] = v; peak[s.Path] = p; muted[s.Path] = m != 0; }
+      else { vol[s.Path] = Math.Max(vol[s.Path], v); peak[s.Path] = Math.Max(peak[s.Path], p); muted[s.Path] &= m != 0; }
+    }
+    float mp = 0; if (master != null) master.GetPeakValue(out mp);
+    var o = new StringBuilder("{\"peak\":").Append(N(mp)).Append(",\"outputs\":").Append(outputs).Append(",\"apps\":[");
+    for (int i = 0; i < order.Count; i++) {
+      string k = order[i];
+      if (i > 0) o.Append(',');
+      o.Append("{\"path\":").Append(Q(k)).Append(",\"name\":").Append(Q(k == "system" ? "" : TitleOf(k)))
+       .Append(",\"volume\":").Append((int)Math.Round(vol[k] * 100)).Append(",\"muted\":").Append(muted[k] ? "true" : "false")
+       .Append(",\"active\":").Append(live.Contains(k) ? "true" : "false").Append(",\"peak\":").Append(N(peak[k])).Append('}');
+    }
+    return o.Append("]}").ToString();
+  }
+  public static void SetApp(string path, int volume, int mute) {
+    var g = Guid.Empty;
+    foreach (var s in sessions) {
+      if (s.Path != path) continue;
+      if (volume >= 0) { s.Vol.SetMasterVolume(Math.Min(100, volume) / 100f, ref g); if (volume > 0) s.Vol.SetMute(0, ref g); }
+      if (mute >= 0) s.Vol.SetMute(mute, ref g);
+    }
+  }
+  public static void SetOutput(string id) {
+    var p = (IPolicyConfig)(new PolicyConfigCom());
+    for (int role = 0; role < 3; role++) if (p.SetDefaultEndpoint(id, role) != 0) throw new Exception("output-failed");
+    scanned = DateTime.MinValue;
+  }
+
+  // ----- Pointer and typing -----
+  public static void Move(int dx, int dy) { if (dx != 0 || dy != 0) mouse_event(1, dx, dy, 0, UIntPtr.Zero); }
+  public static void Wheel(int v, int h) {
+    if (v != 0) mouse_event(0x800, 0, 0, v, UIntPtr.Zero);
+    if (h != 0) mouse_event(0x1000, 0, 0, h, UIntPtr.Zero);
+  }
+  // button: 0 left, 1 middle, 2 right; what: 1 press, 2 release, 3 click
+  public static void Button(int button, int what) {
+    uint down = button == 2 ? 8u : button == 1 ? 0x20u : 2u;
+    if ((what & 1) != 0) mouse_event(down, 0, 0, 0, UIntPtr.Zero);
+    if ((what & 2) != 0) mouse_event(down * 2, 0, 0, 0, UIntPtr.Zero);
+  }
+  public static void Type(string text) {
+    foreach (char c in text) {
+      if (c == '\r') continue;
+      if (c == '\n') { Keys(new int[] { 0x0D }); continue; }
+      var i = new KEYINPUT[2];
+      i[0].type = i[1].type = 1;
+      i[0].ki.scan = i[1].ki.scan = c;
+      i[0].ki.flags = 4; i[1].ki.flags = 6;
+      if (SendInput(2, i, Marshal.SizeOf(typeof(KEYINPUT))) == 0) throw new Exception("type-blocked");
+      System.Threading.Thread.Sleep(2);
+    }
+  }
+  public static void ScreenOff() { PostMessage((IntPtr)0xFFFF, 0x112, (IntPtr)0xF170, (IntPtr)2); }
+  public static void Sleep() { SetSuspendState(false, false, false); }
 
   public static string Icon(string path, int size) {
     var iid = typeof(IShellItemImageFactory).GUID;
@@ -180,10 +504,23 @@ function Get-Media {
     $p = Wait-Async ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
     if (-not $p -or -not $p.Title) { return $null }
     $key = "$($p.Title)|$($p.Artist)"
+    $info = $s.GetPlaybackInfo()
     $out = @{
       title = [string]$p.Title; artist = [string]$p.Artist; key = $key
-      playing = ([string]$s.GetPlaybackInfo().PlaybackStatus -eq 'Playing')
+      playing = ([string]$info.PlaybackStatus -eq 'Playing')
     }
+    try {
+      $t = $s.GetTimelineProperties()
+      $len = ($t.EndTime - $t.StartTime).TotalSeconds
+      if ($len -gt 1 -and $len -lt 86400) {
+        $pos = ($t.Position - $t.StartTime).TotalSeconds
+        # Players report the position only now and then, so count the time since.
+        if ($out.playing) { $pos += ([DateTimeOffset]::Now - $t.LastUpdatedTime).TotalSeconds }
+        $out.length = [Math]::Round($len, 1)
+        $out.position = [Math]::Round([Math]::Max(0, [Math]::Min($len, $pos)), 1)
+        $out.seek = [bool]$info.Controls.IsPlaybackPositionEnabled
+      }
+    } catch { }
     if ($script:artKey -ne $key) { $script:artKey = $key; $script:artTries = 0 }
     # The cover often arrives a moment after the title, so try a few times.
     if ($script:artTries -lt 5) {
@@ -207,18 +544,43 @@ function Get-Media {
   } catch { $script:media = $null; return $null }
 }
 
+function Set-Position([double]$seconds) {
+  if (-not $script:media) { throw 'no-media' }
+  $s = $script:media.GetCurrentSession()
+  if (-not $s) { throw 'no-media' }
+  $ticks = [long](($s.GetTimelineProperties().StartTime.TotalSeconds + $seconds) * 1e7)
+  if (-not (Wait-Async ($s.TryChangePlaybackPositionAsync($ticks)) ([bool]))) { throw 'no-seek' }
+}
+
 function Invoke-Request($r) {
   switch ($r.cmd) {
     'state' {
       return @{
         volume = [Deck]::Volume(0); muted = [Deck]::Muted(0)
-        mic = [Deck]::Muted(1); media = (Get-Media)
+        mic = [Deck]::Muted(1); idle = [Deck]::IdleSeconds(); net = [Deck]::Net(); media = (Get-Media)
       }
     }
     'volume' { [Deck]::SetVolume([int]$r.value); return $true }
     'mute'   { [Deck]::SetMuted(0, ([Deck]::Muted(0) -eq 0)); return $true }
     'mic'    { [Deck]::SetMuted(1, ([Deck]::Muted(1) -eq 0)); return $true }
     'keys'   { [Deck]::Keys([int[]]@($r.vks)); return $true }
+    'mixer'  { return [Deck]::Mixer() }
+    'appvol' { [Deck]::SetApp([string]$r.path, [int]$r.volume, [int]$r.mute); return $true }
+    'output' { [Deck]::SetOutput([string]$r.device); return $true }
+    'mouse'  {
+      if ($r.dx -or $r.dy) { [Deck]::Move([int]$r.dx, [int]$r.dy) }
+      if ($r.wheel -or $r.hwheel) { [Deck]::Wheel([int]$r.wheel, [int]$r.hwheel) }
+      if ($r.what) { [Deck]::Button([int]$r.button, [int]$r.what) }
+      return $true
+    }
+    'type'   { [Deck]::Type([string]$r.text); return $true }
+    'seek'   { Set-Position ([double]$r.position); return $true }
+    'top'    { return [Deck]::Top() }
+    'drives' { return [Deck]::Drives() }
+    'screenoff' { [Deck]::ScreenOff(); return $true }
+    'sleep'  { [Deck]::Sleep(); return $true }
+    'power'  { $null = [Diagnostics.Process]::Start((Join-Path $env:SystemRoot 'System32\shutdown.exe'), [string]$r.flags); return $true }
+    'fileicon' { return [Deck]::Icon([string]$r.path, 128) }
     'lock'   { [Deck]::Lock(); return $true }
     'open'   { $null = [Diagnostics.Process]::Start([string]$r.target); return $true }
     'app'    { $null = [Diagnostics.Process]::Start('explorer.exe', '"shell:AppsFolder\' + [string]$r.appId + '"'); return $true }

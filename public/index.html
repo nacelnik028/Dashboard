@@ -5,110 +5,199 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Panel</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/Geist.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<div class="sky" aria-hidden="true"></div>
 
 <form id="pair" class="pair" hidden>
-  <h1>Připojit k PC</h1>
-  <p>Opiš PIN z okna aplikace, které běží na počítači.</p>
-  <input id="pin" inputmode="numeric" autocomplete="off" aria-label="PIN" required>
+  <div class="pairtext">
+    <h1>Připojit k PC</h1>
+    <p>Opiš PIN z okna, které běží na počítači.</p>
+    <input id="pin" inputmode="numeric" autocomplete="off" aria-label="PIN" placeholder="••••••" required>
+    <button class="solid">Připojit</button>
+    <p id="pairError" class="error" role="alert"></p>
+  </div>
   <div id="pad" class="pad"></div>
-  <button class="solid">Připojit</button>
-  <p id="pairError" class="error" role="alert"></p>
 </form>
 
-<main id="deck" class="deck" hidden>
-  <aside class="side">
-    <header class="clock">
-      <time id="time"></time>
-      <span id="date"></span>
-    </header>
+<div id="deck" class="deck" hidden>
+  <nav class="rail" aria-label="Stránky">
+    <time id="railTime" class="railtime"></time>
+    <div id="nav" class="nav"></div>
+    <div class="railend">
+      <div id="battery" class="battery" role="img" hidden><span class="cell"><i></i></span><span id="batteryNum"></span></div>
+      <button id="rest" data-icon="moon" aria-label="Klidový režim"></button>
+      <button id="openSettings" data-icon="gear" aria-label="Nastavení"></button>
+    </div>
+  </nav>
 
-    <dl class="meters">
-      <div id="m-cpu"><dt>CPU</dt><dd class="track"><i></i></dd><dd class="num"></dd><dd class="note"></dd></div>
-      <div id="m-gpu"><dt>GPU</dt><dd class="track"><i></i></dd><dd class="num"></dd><dd class="note"></dd></div>
-      <div id="m-ram"><dt>RAM</dt><dd class="track"><i></i></dd><dd class="num"></dd><dd class="note"></dd></div>
-      <div id="m-vram"><dt>VRAM</dt><dd class="track"><i></i></dd><dd class="num"></dd><dd class="note"></dd></div>
-    </dl>
+  <main id="views" class="views">
+    <section id="v-home" class="view home">
+      <div class="side">
+        <header class="clock">
+          <time id="time"></time>
+          <div class="under">
+            <span id="date"></span>
+            <button id="weather" class="weather" hidden><span id="wIcon"></span><b id="wTemp"></b><span id="wText"></span></button>
+          </div>
+        </header>
 
-    <section id="voice" class="voice" aria-label="Hovor na Discordu" hidden>
-      <button id="voiceOpen" class="voicehead"><strong id="voiceName"></strong><span id="voiceGuild"></span></button>
-      <div id="voiceFaces" class="faces"></div>
-      <div class="transport">
-        <button data-action="discordMute" id="dMute" aria-label="Ztlumit se v Discordu"></button>
-        <button data-action="discordDeaf" id="dDeaf" aria-label="Vypnout zvuk Discordu"></button>
-        <button data-action="discordLeave" data-icon="leave" class="hang" aria-label="Odejít z hovoru"></button>
+        <section id="voice" class="card voice" aria-label="Hovor na Discordu" hidden>
+          <button id="voiceOpen" class="voicehead"><strong id="voiceName"></strong><span id="voiceGuild"></span></button>
+          <div id="voiceFaces" class="faces"></div>
+          <div class="callkeys">
+            <button data-action="discordMute" id="dMute" aria-label="Ztlumit se v Discordu"></button>
+            <button data-action="discordDeaf" id="dDeaf" aria-label="Vypnout zvuk Discordu"></button>
+            <button data-action="discordLeave" data-icon="leave" class="hang" aria-label="Odejít z hovoru"></button>
+          </div>
+        </section>
+
+        <section id="player" class="card player" aria-label="Přehrávání">
+          <div class="cover"><span data-icon="note" class="nocover"></span><img id="art" alt="" hidden></div>
+          <div class="song"><strong id="title"></strong><span id="artist"></span></div>
+          <div id="progress" class="progress" hidden>
+            <div id="seek" class="slider thin" aria-label="Pozice ve skladbě"></div>
+            <span id="posNow"></span><span id="posEnd"></span>
+          </div>
+          <div class="transport">
+            <button data-action="prev" data-icon="prev" aria-label="Předchozí"></button>
+            <button data-action="playpause" data-play class="big" aria-label="Přehrát nebo pozastavit"></button>
+            <button data-action="next" data-icon="next" aria-label="Další"></button>
+          </div>
+        </section>
+
+        <button id="gauges" class="gauges" aria-label="Výkon PC"></button>
+      </div>
+
+      <div class="keyside">
+        <header class="tabs">
+          <div id="tabs" class="tablist"></div>
+          <button id="edit" class="quiet"><span data-icon="pencil"></span><span id="editText">Upravit</span></button>
+        </header>
+        <div id="pager" class="pager"></div>
       </div>
     </section>
 
-    <section class="player" aria-label="Přehrávání">
-      <img id="art" alt="" hidden>
-      <div class="song">
-        <strong id="title"></strong>
-        <span id="artist"></span>
-      </div>
-      <div class="transport">
-        <button data-action="prev" data-icon="prev" aria-label="Předchozí"></button>
-        <button data-action="playpause" data-icon="play" id="play" aria-label="Přehrát nebo pozastavit"></button>
-        <button data-action="next" data-icon="next" aria-label="Další"></button>
+    <section id="v-mixer" class="view" hidden>
+      <header class="head"><h1>Zvuk</h1><div id="outputs" class="chips" role="group" aria-label="Kam zvuk hraje"></div></header>
+      <div id="faders" class="faders"></div>
+    </section>
+
+    <section id="v-perf" class="view" hidden>
+      <header class="head"><h1>Výkon</h1></header>
+      <div class="perf">
+        <article class="card" id="p-cpu"></article>
+        <article class="card" id="p-gpu"></article>
+        <article class="card" id="p-mem"></article>
+        <article class="card" id="p-net"></article>
+        <article class="card" id="p-top"></article>
       </div>
     </section>
-  </aside>
 
-  <section class="main">
-    <nav class="tabs">
-      <div id="tabs" class="tablist"></div>
-      <button id="edit" class="quiet">Upravit</button>
-    </nav>
-    <div id="keys" class="keys"></div>
-    <div id="discord" class="discord" hidden></div>
-    <footer class="sound">
-      <button data-action="mute" data-icon="speaker" id="mute" aria-label="Ztlumit zvuk"></button>
-      <input id="volume" type="range" min="0" max="100" aria-label="Hlasitost">
-      <output id="volNum"></output>
-      <button data-action="mic" id="mic" class="mic"><span data-icon="mic" id="micIcon"></span><span id="micText"></span></button>
-    </footer>
-  </section>
-</main>
+    <section id="v-discord" class="view" hidden><div id="discord" class="discord"></div></section>
 
-<div id="offline" class="offline" hidden>PC neodpovídá. Zkouším se znovu připojit…</div>
+    <section id="v-remote" class="view" hidden>
+      <div class="remote">
+        <div class="padwrap">
+          <div id="touchpad" class="card touchpad" aria-label="Touchpad pro myš na PC">
+            <p>Jeden prst hýbe myší a klepnutím kliká.<br>Dva prsty posouvají stránku, klepnutí je pravé tlačítko.</p>
+          </div>
+          <div class="clicks"><button id="clickL">Levé</button><button id="clickM">Prostřední</button><button id="clickR">Pravé</button></div>
+        </div>
+        <div class="remoteside">
+          <form id="typeForm" class="typeform">
+            <input id="typeText" autocomplete="off" placeholder="Napsat na PC" aria-label="Text, který se napíše na PC">
+            <button class="solid" data-icon="send" aria-label="Napsat na PC"></button>
+          </form>
+          <div id="remoteKeys" class="remotekeys"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="v-timer" class="view" hidden>
+      <div class="timer">
+        <div class="dial">
+          <svg viewBox="0 0 200 200" aria-hidden="true"><circle class="rail-ring" cx="100" cy="100" r="92"/><circle id="ring" class="ring" cx="100" cy="100" r="92" pathLength="100"/></svg>
+          <div class="dialtext"><span id="timerWhat"></span><time id="timerLeft"></time><span id="timerNote"></span></div>
+        </div>
+        <div class="timerside">
+          <div id="timerModes" class="segment" role="group" aria-label="Druh časovače"></div>
+          <div id="presets" class="presets"></div>
+          <div class="row">
+            <button id="timerGo" class="solid wide"></button>
+            <button id="timerReset" class="soft wide">Vynulovat</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="dock">
+    <button id="mini" class="mini" aria-label="Přejít na přehrávač"><img id="miniArt" alt="" hidden><span><strong id="miniTitle"></strong><small id="miniArtist"></small></span></button>
+    <button id="miniPlay" class="round" data-action="playpause" data-play aria-label="Přehrát nebo pozastavit"></button>
+    <button data-action="mute" id="mute" class="round" aria-label="Ztlumit zvuk"></button>
+    <div id="volume" class="slider" aria-label="Hlasitost"></div>
+    <button id="timerPill" class="pill" hidden><span data-icon="timer"></span><time id="timerPillText"></time></button>
+    <button data-action="mic" id="mic" class="pill mic"><span id="micIcon"></span><span id="micText"></span></button>
+  </footer>
+</div>
+
+<div id="ambient" class="ambient" hidden>
+  <div id="ambientBox" class="ambientbox">
+    <time id="aTime"></time>
+    <p id="aDate"></p>
+    <div class="ambientrow"><img id="aArt" alt="" hidden><p id="aSong"></p></div>
+  </div>
+</div>
+
+<div id="alarm" class="alarm" hidden><span data-icon="timer"></span><h1 id="alarmText"></h1><button id="alarmStop" class="solid wide">Zastavit</button></div>
+<div id="offline" class="offline" role="alert" hidden>PC neodpovídá. Zkouším se znovu připojit…</div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<dialog id="editor">
+<dialog id="editor" class="wide">
   <form method="dialog" id="editForm">
     <h2 id="editTitle"></h2>
-    <label>Název<input id="fLabel" maxlength="30" autocomplete="off"></label>
-    <fieldset class="types">
-      <legend>Co má udělat</legend>
-      <label><input type="radio" name="type" value="app"><span>Aplikace</span></label>
-      <label><input type="radio" name="type" value="url"><span>Web</span></label>
-      <label><input type="radio" name="type" value="keys"><span>Zkratka</span></label>
-      <label><input type="radio" name="type" value="action"><span>Funkce</span></label>
-      <label><input type="radio" name="type" value="voice"><span>Hovor</span></label>
-    </fieldset>
-    <div data-for="app">
-      <label>Najít aplikaci<input id="fSearch" type="search" autocomplete="off"></label>
-      <div id="appList" class="applist" role="listbox" aria-label="Aplikace"></div>
-    </div>
-    <label data-for="url">Adresa webu<input id="fUrl" inputmode="url" placeholder="https://" autocomplete="off"></label>
-    <label data-for="keys">Klávesová zkratka<input id="fKeys" placeholder="Ctrl+Shift+M" autocomplete="off"></label>
-    <label data-for="action">Funkce<select id="fAction"></select></label>
-    <div data-for="voice">
-      <p id="fVoiceOff">Nejdřív propoj Discord na stránce Discord.</p>
-      <div id="fVoice" class="pair2">
-        <label>Server<select id="fGuild"></select></label>
-        <label>Hlasový kanál<select id="fChannel"></select></label>
+    <div class="editgrid">
+      <div class="look">
+        <div id="preview" class="key preview" aria-hidden="true"></div>
+        <label>Název<input id="fLabel" maxlength="30" autocomplete="off"></label>
+        <fieldset><legend>Barva</legend><div id="fColors" class="swatches"></div></fieldset>
+        <fieldset><legend>Vlastní ikona</legend><div id="fEmojis" class="emojis"></div></fieldset>
+      </div>
+      <div class="what">
+        <fieldset class="types" id="fTypes"><legend>Co má udělat</legend></fieldset>
+        <div data-for="app">
+          <label>Najít aplikaci<input id="fSearch" type="search" autocomplete="off"></label>
+          <div id="appList" class="applist" role="listbox" aria-label="Aplikace"></div>
+        </div>
+        <label data-for="url">Adresa webu<input id="fUrl" inputmode="url" placeholder="https://" autocomplete="off"></label>
+        <div data-for="keys">
+          <label>Klávesová zkratka<input id="fKeys" placeholder="Ctrl+Shift+M" autocomplete="off"></label>
+          <div id="fKeyChips" class="chips"></div>
+        </div>
+        <div data-for="action" id="fActions" class="picklist" role="listbox" aria-label="Funkce"></div>
+        <label data-for="text">Text, který se napíše na PC<textarea id="fText" rows="6" maxlength="500"></textarea></label>
+        <div data-for="series">
+          <p class="hint">Vyber tlačítka v pořadí, v jakém se mají zmáčknout.</p>
+          <ol id="fSteps" class="steps2"></ol>
+          <div id="fSources" class="picklist short"></div>
+        </div>
+        <div data-for="voice">
+          <p id="fVoiceOff">Nejdřív propoj Discord na stránce Discord.</p>
+          <div id="fVoice" class="pair2">
+            <label>Server<select id="fGuild"></select></label>
+            <label>Hlasový kanál<select id="fChannel"></select></label>
+          </div>
+        </div>
       </div>
     </div>
     <p id="editError" class="error" role="alert"></p>
-    <div class="row" id="moveRow">
-      <button type="button" class="quiet" id="moveL">Posunout vlevo</button>
-      <button type="button" class="quiet" id="moveR">Posunout vpravo</button>
-      <button type="button" class="quiet danger" id="remove">Smazat</button>
-    </div>
     <div class="row end">
-      <button type="button" class="quiet" id="cancel">Zrušit</button>
+      <button type="button" class="quiet danger" id="remove">Smazat</button>
+      <span class="grow"></span>
+      <button type="button" class="soft" id="cancel">Zrušit</button>
       <button type="submit" class="solid">Uložit</button>
     </div>
   </form>
@@ -121,7 +210,8 @@
     <p id="pageError" class="error" role="alert"></p>
     <div class="row end">
       <button type="button" class="quiet danger" id="pageRemove">Smazat stránku</button>
-      <button type="button" class="quiet" id="pageCancel">Zrušit</button>
+      <span class="grow"></span>
+      <button type="button" class="soft" id="pageCancel">Zrušit</button>
       <button type="submit" class="solid">Uložit</button>
     </div>
   </form>
@@ -130,18 +220,54 @@
 <dialog id="person">
   <form method="dialog">
     <h2 id="personName"></h2>
-    <div class="sound">
-      <input id="personVol" type="range" min="0" max="200" step="5" aria-label="Hlasitost člověka">
-      <output id="personNum"></output>
-    </div>
+    <div class="personvol"><div id="personVol" class="slider" aria-label="Hlasitost člověka"></div><output id="personNum"></output></div>
     <div class="row end">
-      <button type="button" class="quiet" id="personMute"></button>
+      <button type="button" class="soft" id="personMute"></button>
       <button type="button" class="solid" id="personClose">Hotovo</button>
     </div>
   </form>
 </dialog>
 
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Nastavení</h2>
+    <fieldset><legend>Barvy panelu</legend><div id="sThemes" class="themes"></div></fieldset>
+    <fieldset><legend>Počasí</legend>
+      <div id="sCityNow" class="citynow" hidden><strong id="sCityName"></strong><button type="button" class="quiet danger" id="sCityOff">Odebrat</button></div>
+      <input id="sCity" type="search" autocomplete="off" placeholder="Najít město" aria-label="Najít město">
+      <div id="sCities" class="picklist short" hidden></div>
+    </fieldset>
+    <fieldset><legend>Klidový režim, když se PC ani panelu nikdo nedotkne</legend><div id="sAmbient" class="segment"></div></fieldset>
+    <fieldset><legend>Klávesnice na obrazovce</legend><div id="sKeyboard" class="segment"></div></fieldset>
+    <p id="sTablet" class="hint" hidden></p>
+    <div class="row end"><button type="button" class="solid" id="settingsClose">Hotovo</button></div>
+  </form>
+</dialog>
+
+<dialog id="forecast" class="wide">
+  <form method="dialog">
+    <h2 id="fcCity"></h2>
+    <p id="fcNow" class="hint"></p>
+    <div id="fcHours" class="hours"></div>
+    <div id="fcDays" class="days"></div>
+    <div class="row end"><button class="solid">Hotovo</button></div>
+  </form>
+</dialog>
+
+<dialog id="sure">
+  <form method="dialog">
+    <h2 id="sureTitle"></h2>
+    <p id="sureText" class="hint"></p>
+    <div class="row end"><button class="soft" value="no">Zrušit</button><button id="sureYes" class="solid hot" value="yes"></button></div>
+  </form>
+</dialog>
+
+<div id="osk" class="osk" hidden></div>
+
+<script src="/core.js"></script>
+<script src="/keyboard.js"></script>
 <script src="/discord.js"></script>
+<script src="/pages.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

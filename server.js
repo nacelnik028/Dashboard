@@ -18,41 +18,46 @@ const TOKENS_FILE = path.join(DATA, 'pairing.json');
 fs.mkdirSync(DATA, { recursive: true });
 
 // ---------- Windows helper ----------
-let helper = null;
+// Two of them: one answers slow questions, the other only presses things, so touches never wait in line.
 let nextId = 1;
-const pending = new Map();
-
 function startHelper() {
-  helper = spawn('powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'helper.ps1')],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  helper.stdin.on('error', () => {});
-  helper.stderr.on('data', (d) => console.error('[helper]', String(d).trim()));
-  readline.createInterface({ input: helper.stdout }).on('line', (line) => {
-    let msg;
-    try { msg = JSON.parse(line); } catch { return; }
-    const p = pending.get(msg.id);
-    if (!p) return;
-    pending.delete(msg.id);
-    clearTimeout(p.timer);
-    if (msg.ok) p.resolve(msg.data); else p.reject(new Error(msg.error));
-  });
-  helper.on('error', (e) => console.error('[helper]', e.message));
-  helper.on('close', () => {
-    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('helper-stopped')); }
-    pending.clear();
-    if (!closing) setTimeout(startHelper, 1500);
-  });
+  const pending = new Map();
+  let proc = null;
+  (function run() {
+    proc = spawn('powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'helper.ps1')],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    proc.stdin.on('error', () => {});
+    proc.stderr.on('data', (d) => console.error('[helper]', String(d).trim()));
+    readline.createInterface({ input: proc.stdout }).on('line', (line) => {
+      let msg;
+      try { msg = JSON.parse(line); } catch { return; }
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      clearTimeout(p.timer);
+      if (msg.ok) p.resolve(msg.data); else p.reject(new Error(msg.error));
+    });
+    proc.on('error', (e) => console.error('[helper]', e.message));
+    proc.on('close', () => {
+      for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('helper-stopped')); }
+      pending.clear();
+      if (!closing) setTimeout(run, 1500);
+    });
+  })();
+  return {
+    kill: () => proc.kill(),
+    ask: (cmd, args, timeout) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error('helper-timeout')); }, timeout);
+      pending.set(id, { resolve, reject, timer });
+      proc.stdin.write(JSON.stringify({ id, cmd, ...args }) + '\n');
+    }),
+  };
 }
-
-function ask(cmd, args = {}, timeout = 15000) {
-  return new Promise((resolve, reject) => {
-    const id = nextId++;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error('helper-timeout')); }, timeout);
-    pending.set(id, { resolve, reject, timer });
-    helper.stdin.write(JSON.stringify({ id, cmd, ...args }) + '\n');
-  });
-}
+let reader = null, presser = null;
+const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff']);
+const ask = (cmd, args = {}, timeout = 15000) => (SLOW.has(cmd) ? reader : presser).ask(cmd, args, timeout);
 
 // ---------- Installed apps and icons ----------
 let apps = [];
@@ -65,9 +70,9 @@ async function loadApps() {
 const knownApp = (id) => apps.some((a) => a.id === id);
 
 const icons = new Map();
-function icon(appId) {
+function icon(appId, how = 'icon') {
   if (!icons.has(appId)) {
-    const p = ask('icon', { appId }).then((b64) => Buffer.from(b64, 'base64'));
+    const p = ask(how, how === 'icon' ? { appId } : { path: appId }).then((b64) => Buffer.from(b64, 'base64'));
     p.catch(() => icons.delete(appId));
     icons.set(appId, p);
   }
@@ -102,7 +107,7 @@ function avatar(user, hash) {
 const VK = {
   ctrl: 0x11, shift: 0x10, alt: 0x12, win: 0x5B, enter: 0x0D, esc: 0x1B, tab: 0x09, space: 0x20,
   backspace: 0x08, delete: 0x2E, insert: 0x2D, home: 0x24, end: 0x23, pageup: 0x21, pagedown: 0x22,
-  left: 0x25, up: 0x26, right: 0x27, down: 0x28, printscreen: 0x2C, pause: 0x13,
+  left: 0x25, up: 0x26, right: 0x27, down: 0x28, printscreen: 0x2C, pause: 0x13, apps: 0x5D,
   plus: 0xBB, minus: 0xBD, comma: 0xBC, period: 0xBE,
 };
 for (let i = 1; i <= 24; i++) VK['f' + i] = 0x6F + i;
@@ -124,13 +129,35 @@ const ACTIONS = {
   snip: () => ask('keys', { vks: [VK.win, VK.shift, VK.s] }),
   desktop: () => ask('keys', { vks: [VK.win, VK.d] }),
   taskmgr: () => ask('keys', { vks: [VK.ctrl, VK.shift, VK.esc] }),
+  volup: () => ask('keys', { vks: [0xAF] }),
+  voldown: () => ask('keys', { vks: [0xAE] }),
+  screenshot: () => ask('keys', { vks: [VK.win, VK.printscreen] }),
+  record: () => ask('keys', { vks: [VK.win, VK.alt, VK.r] }),
+  taskview: () => ask('keys', { vks: [VK.win, VK.tab] }),
   lock: () => ask('lock'),
+  screenoff: () => ask('screenoff'),
+  // The PC falls asleep inside this call, so nobody waits for its answer.
+  sleep: async () => { ask('sleep').catch(() => {}); },
+  // Without a delay Windows does not force programs to close, so unsaved work can still stop it.
+  restart: () => ask('power', { flags: '/r /t 0' }),
+  shutdown: () => ask('power', { flags: '/s /t 0' }),
   discordMute: () => discord.toggleMute(),
   discordDeaf: () => discord.toggleDeaf(),
   discordLeave: () => discord.leave(),
 };
 
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+async function runSeries(steps) {
+  for (const s of steps) {
+    if (s.wait) { await wait(s.wait * 1000); continue; }
+    const b = config.pages.flatMap((p) => p.buttons).find((x) => x.id === s.button);
+    if (b && b.type !== 'series') { await press(b); await wait(250); }
+  }
+}
+
 function press(b) {
+  if (b.type === 'text') return ask('type', { text: b.text }, 30000);
+  if (b.type === 'series') return runSeries(b.steps);
   if (b.type === 'action') return ACTIONS[b.action]();
   if (b.type === 'keys') return ask('keys', { vks: parseKeys(b.keys) });
   if (b.type === 'url') return ask('open', { target: b.url });
@@ -145,6 +172,19 @@ const uid = () => crypto.randomBytes(5).toString('hex');
 function cleanButton(b) {
   const out = { id: /^[\w-]{1,20}$/.test(b?.id) ? b.id : uid(), label: String(b?.label ?? '').trim().slice(0, 30), type: b?.type };
   if (!out.label) throw new Error('Tlačítko potřebuje název.');
+  if (typeof b.emoji === 'string' && b.emoji.trim()) out.emoji = b.emoji.trim().slice(0, 12);
+  if (/^#[0-9a-f]{6}$/i.test(b.color)) out.color = b.color.toLowerCase();
+  if (b.type === 'text') {
+    const text = String(b.text ?? '').slice(0, 500);
+    if (!text.trim()) throw new Error('Napiš text, který má tlačítko vložit.');
+    return { ...out, text };
+  }
+  if (b.type === 'series') {
+    const steps = (Array.isArray(b.steps) ? b.steps : []).slice(0, 12)
+      .map((s) => (s?.wait ? { wait: Math.max(1, Math.min(10, Math.round(Number(s.wait)) || 1)) } : /^[\w-]{1,20}$/.test(s?.button) ? { button: s.button } : null)).filter(Boolean);
+    if (!steps.some((s) => s.button)) throw new Error('Vyber aspoň jedno tlačítko, které má série zmáčknout.');
+    return { ...out, steps };
+  }
   if (b.type === 'action' && Object.hasOwn(ACTIONS, b.action)) return { ...out, action: b.action };
   if (b.type === 'keys') {
     if (!parseKeys(b.keys)) throw new Error('Tuhle zkratku neznám. Zkus třeba Ctrl+Shift+M.');
@@ -220,28 +260,149 @@ function loadConfig() {
   writeJson(CONFIG_FILE, config);
 }
 
+// ---------- Settings ----------
+const SETTINGS_FILE = path.join(DATA, 'settings.json');
+const THEMES = ['music', 'sky', 'coral', 'honey', 'sage', 'lagoon', 'iris', 'rose', 'graphite'];
+function cleanSettings(s) {
+  const c = s?.city, lat = Number(c?.lat), lon = Number(c?.lon);
+  return {
+    theme: THEMES.includes(s?.theme) ? s.theme : 'music',
+    ambient: [0, 3, 5, 10, 20, 30].includes(s?.ambient) ? s.ambient : 10,
+    keyboard: ['auto', 'on', 'off'].includes(s?.keyboard) ? s.keyboard : 'auto',
+    city: c && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { name: String(c.name ?? '').trim().slice(0, 40), lat, lon } : null,
+  };
+}
+let settings = cleanSettings({});
+try { settings = cleanSettings(JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))); } catch { /* defaults */ }
+
+// ---------- Weather (Open-Meteo, only after a city is chosen) ----------
+async function online(url) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error();
+    return await r.json();
+  } catch { throw new Error('Počasí se nepodařilo načíst.'); }
+}
+let weather = null;
+async function getWeather() {
+  const c = settings.city;
+  if (!c) return null;
+  const key = `${c.lat},${c.lon}`;
+  if (weather?.key === key && Date.now() - weather.at < 15 * 60000) return weather.data;
+  let d;
+  try {
+    d = await online(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&timezone=auto&forecast_days=6`
+      + '&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m'
+      + '&hourly=temperature_2m,weather_code,precipitation_probability,is_day'
+      + '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset');
+  } catch (e) {
+    // An older forecast is better than none, for a while.
+    if (weather?.key === key && Date.now() - weather.at < 3 * 3600000) return weather.data;
+    throw e;
+  }
+  const from = Math.max(0, d.hourly.time.findLastIndex((t) => t <= d.current.time));
+  const hours = d.hourly.time.slice(from, from + 24).map((t, i) => ({
+    time: t.slice(11, 16), temp: Math.round(d.hourly.temperature_2m[from + i]), code: d.hourly.weather_code[from + i],
+    rain: d.hourly.precipitation_probability[from + i] ?? 0, day: !!d.hourly.is_day[from + i],
+  }));
+  const days = d.daily.time.map((t, i) => ({
+    date: t, code: d.daily.weather_code[i], max: Math.round(d.daily.temperature_2m_max[i]), min: Math.round(d.daily.temperature_2m_min[i]),
+  }));
+  const data = {
+    city: c.name, temp: Math.round(d.current.temperature_2m), feels: Math.round(d.current.apparent_temperature),
+    wind: Math.round(d.current.wind_speed_10m), code: d.current.weather_code, day: !!d.current.is_day,
+    sunrise: d.daily.sunrise[0].slice(11, 16), sunset: d.daily.sunset[0].slice(11, 16), hours, days,
+  };
+  weather = { key, at: Date.now(), data };
+  return data;
+}
+async function findCities(q) {
+  const d = await online('https://geocoding-api.open-meteo.com/v1/search?count=6&language=cs&format=json&name=' + encodeURIComponent(q));
+  return (d.results || []).map((r) => ({ name: r.name, area: [r.admin1, r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude }));
+}
+
+// ---------- Tablet ----------
+// The tablet reports its own battery: browsers refuse to read it over plain HTTP.
+const tablets = new Map();
+const plainAddress = (req) => (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+function noteTablet(ip, body) {
+  const battery = Math.round(Number(body.battery));
+  if (!(battery >= 0 && battery <= 100)) throw new Error('Neplatný stav baterie.');
+  tablets.delete(ip);
+  if (tablets.size >= 10) tablets.delete(tablets.keys().next().value);
+  tablets.set(ip, { battery, charging: body.charging === true, version: /^[a-f0-9]{12}$/.test(body.version) ? body.version : '', at: Date.now() });
+}
+function tabletFor(ip) {
+  const fresh = [...tablets].filter(([, t]) => Date.now() - t.at < 90000);
+  const t = (fresh.find(([a]) => a === ip) || fresh.at(-1))?.[1];
+  return t ? { battery: t.battery, charging: t.charging, current: t.version ? t.version === tabletVersion() : null } : null;
+}
+
+// Fingerprints of files on disk, reread at most every two seconds.
+function fingerprint(read) {
+  let at = 0, value = '';
+  return () => {
+    if (Date.now() - at > 2000) { at = Date.now(); try { value = read(); } catch { /* mid-copy: keep the last one */ } }
+    return value;
+  };
+}
+const tabletVersion = fingerprint(() => crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, 'dashboard-os', 'setup.sh'))).digest('hex').slice(0, 12));
+const build = fingerprint(() => hash(Object.values(FILES).filter((f) => !f.startsWith('..'))
+  .map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|')).slice(0, 12));
+
+// ---------- Mixer ----------
+const programs = new Map([['system', 'system']]);
+async function mixer() {
+  const m = JSON.parse(await ask('mixer'));
+  m.apps = m.apps.map(({ path: file, ...a }) => {
+    const id = file === 'system' ? file : hash(file).slice(0, 16);
+    programs.set(id, file);
+    return { id, ...a, name: a.name || 'Zvuky Windows' };
+  });
+  return m;
+}
+function program(id) {
+  const file = programs.get(id);
+  if (!file) throw new Error('Tahle aplikace už nehraje.');
+  return file;
+}
+
 // ---------- Live state ----------
-const state = { cpu: 0, ram: null, gpu: null, volume: null, muted: false, mic: null, media: null };
+const state = { cpu: 0, cores: [], ram: null, gpu: null, net: null, volume: null, muted: false, mic: null, media: null, idle: 0 };
+const past = { cpu: [], gpu: [], down: [], up: [] };
+function remember() {
+  for (const [k, v] of Object.entries({ cpu: state.cpu, gpu: state.gpu?.percent ?? null, down: state.net?.down ?? 0, up: state.net?.up ?? 0 })) {
+    past[k].push(v);
+    if (past[k].length > 120) past[k].shift();
+  }
+}
 let art = null;
 
 let lastCpu = null;
 function sampleCpu() {
-  let idle = 0, total = 0;
-  for (const c of os.cpus()) { idle += c.times.idle; for (const t of Object.values(c.times)) total += t; }
-  if (lastCpu && total > lastCpu.total) state.cpu = Math.round(100 * (1 - (idle - lastCpu.idle) / (total - lastCpu.total)));
-  lastCpu = { idle, total };
+  const cores = os.cpus().map((c) => ({ idle: c.times.idle, total: Object.values(c.times).reduce((a, b) => a + b, 0) }));
+  const load = (now, old) => (now.total > old.total ? Math.round(100 * (1 - (now.idle - old.idle) / (now.total - old.total))) : 0);
+  const sum = cores.reduce((a, c) => ({ idle: a.idle + c.idle, total: a.total + c.total }), { idle: 0, total: 0 });
+  if (lastCpu && sum.total > lastCpu.all.total) {
+    state.cpu = load(sum, lastCpu.all);
+    state.cores = cores.map((c, i) => load(c, lastCpu.cores[i] || c));
+  }
+  lastCpu = { all: sum, cores };
   const all = os.totalmem(), used = all - os.freemem();
   state.ram = { percent: Math.round(100 * used / all), used: used / 2 ** 30, total: all / 2 ** 30 };
 }
 
 let gpuProc = null;
 function watchGpu() {
-  gpuProc = spawn('nvidia-smi', ['--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total',
+  gpuProc = spawn('nvidia-smi', ['--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,fan.speed,name',
     '--format=csv,noheader,nounits', '-l', '2'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
   gpuProc.on('error', () => { state.gpu = null; });
   readline.createInterface({ input: gpuProc.stdout }).on('line', (line) => {
-    const [load, temp, used, total] = line.split(',').map(Number);
-    if (Number.isFinite(load)) state.gpu = { percent: load, temp: Math.round(temp), used: used / 1024, total: total / 1024 };
+    const parts = line.split(','), [load, temp, used, total, power, fan] = parts.map(Number);
+    if (!Number.isFinite(load)) return;
+    state.gpu = { percent: load, temp: Math.round(temp), used: used / 1024, total: total / 1024,
+      power: Number.isFinite(power) ? Math.round(power) : null, fan: Number.isFinite(fan) ? fan : null,
+      name: parts.slice(6).join(',').trim().replace(/^NVIDIA (GeForce )?/, '') };
   });
   gpuProc.on('close', (code) => { state.gpu = null; if (!closing && code !== null) setTimeout(watchGpu, 10000); });
 }
@@ -253,12 +414,24 @@ function imageType(d) {
   return 'image/jpeg';
 }
 
-let stateBusy = null;
+let stateBusy = null, lastNet = null;
+function sampleNet(raw) {
+  const [rx, tx] = JSON.parse(raw), at = Date.now();
+  // Counters start again when an adapter changes; skip that one sample.
+  if (lastNet && at - lastNet.at > 200) {
+    const s = (at - lastNet.at) / 1000;
+    state.net = { down: Math.max(0, rx - lastNet.rx) / s, up: Math.max(0, tx - lastNet.tx) / s };
+    if (rx < lastNet.rx || tx < lastNet.tx) state.net = { down: 0, up: 0 };
+  } else if (lastNet) return;
+  lastNet = { rx, tx, at };
+}
 function refreshState() {
   stateBusy ??= ask('state').then((s) => {
     state.volume = s.volume < 0 ? null : s.volume;
     state.muted = s.muted === 1;
     state.mic = s.mic < 0 ? null : s.mic === 1 ? 'muted' : 'live';
+    state.idle = s.idle;
+    sampleNet(s.net);
     if (s.media) {
       const { art: b64, ...m } = s.media;
       if (b64) { const data = Buffer.from(b64, 'base64'); art = { key: m.key, type: imageType(data), data }; }
@@ -288,9 +461,10 @@ function isLocalNetwork(addr) {
 }
 
 // ---------- HTTP ----------
-const TYPES = { '.sh': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
-const FILES = { '/': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js', '/discord.js': 'discord.js', '/icon.svg': 'icon.svg',
-  '/setup.sh': '../dashboard-os/setup.sh', '/check.sh': '../dashboard-os/check.sh' };
+const TYPES = { '.sh': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.ttf': 'font/ttf' };
+const FILES = { '/': 'index.html', '/setup.sh': '../dashboard-os/setup.sh', '/check.sh': '../dashboard-os/check.sh' };
+for (const f of ['style.css', 'core.js', 'app.js', 'pages.js', 'discord.js', 'keyboard.js', 'icon.svg', 'fonts/Geist.ttf']) FILES['/' + f] = f;
 
 function send(res, code, body, headers = {}) {
   const raw = Buffer.isBuffer(body);
@@ -316,6 +490,7 @@ async function handle(req, res) {
   if (req.method === 'GET' && Object.hasOwn(FILES, url.pathname)) {
     const f = FILES[url.pathname];
     return send(res, 200, fs.readFileSync(path.join(PUBLIC, f)), { 'Content-Type': TYPES[path.extname(f)],
+      ...(f.endsWith('.ttf') ? { 'Cache-Control': 'max-age=604800' } : {}),
       'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'" });
   }
   // A custom header cannot be sent by another website without our consent, so it blocks cross-site presses.
@@ -334,10 +509,72 @@ async function handle(req, res) {
     writeJson(TOKENS_FILE, tokens);
     return send(res, 200, { ok: true }, { 'Set-Cookie': `deck=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
   }
+  // Open to the home network without a PIN: the reporting script has no cookie, and all it can change is this number.
+  if (route === 'POST /api/tablet') { noteTablet(plainAddress(req), await readBody(req)); return send(res, 200, { ok: true }); }
   if (!paired(req)) return send(res, 401, { error: 'pair' });
 
   switch (route) {
-    case 'GET /api/state': return send(res, 200, { ...state, rev: hash(JSON.stringify(config)).slice(0, 12) });
+    case 'GET /api/state': return send(res, 200, { ...state, tablet: tabletFor(plainAddress(req)), build: build(),
+      rev: hash(JSON.stringify(config)).slice(0, 12), srev: hash(JSON.stringify(settings)).slice(0, 12) });
+    case 'GET /api/history': return send(res, 200, past);
+    case 'GET /api/top': return send(res, 200, JSON.parse(await ask('top')));
+    case 'GET /api/drives': return send(res, 200, JSON.parse(await ask('drives')));
+    case 'GET /api/settings': return send(res, 200, settings);
+    case 'PUT /api/settings': {
+      const next = cleanSettings(await readBody(req));
+      writeJson(SETTINGS_FILE, next);
+      settings = next;
+      return send(res, 200, settings);
+    }
+    case 'GET /api/weather': return send(res, 200, await getWeather());
+    case 'GET /api/cities': {
+      const q = (url.searchParams.get('q') || '').trim().slice(0, 60);
+      return send(res, 200, q.length < 2 ? [] : await findCities(q));
+    }
+    case 'GET /api/mixer': return send(res, 200, await mixer());
+    case 'POST /api/mixer': {
+      const { id, volume, muted } = await readBody(req);
+      if (volume !== undefined && !Number.isFinite(volume)) return send(res, 400, { error: 'Neplatná hlasitost.' });
+      await ask('appvol', { path: program(id), volume: volume === undefined ? -1 : Math.round(Math.max(0, Math.min(100, volume))), mute: muted === undefined ? -1 : muted ? 1 : 0 });
+      return send(res, 200, { ok: true });
+    }
+    case 'GET /api/mixer/icon': {
+      const file = program(url.searchParams.get('id') || '');
+      if (file === 'system') return send(res, 404, { error: 'Bez ikony.' });
+      return send(res, 200, await icon(file, 'fileicon'), { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' });
+    }
+    case 'POST /api/output': {
+      const { device } = await readBody(req);
+      if (!JSON.parse(await ask('mixer')).outputs.some((o) => o.id === device)) return send(res, 400, { error: 'Tenhle výstup už není připojený.' });
+      await ask('output', { device });
+      await refreshState();
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/seek': {
+      const position = Number((await readBody(req)).position);
+      if (!(position >= 0 && position < 86400)) return send(res, 400, { error: 'Neplatná pozice.' });
+      await ask('seek', { position });
+      await refreshState();
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/mouse': {
+      const b = await readBody(req);
+      const int = (v, max) => Math.max(-max, Math.min(max, Math.round(Number(v) || 0)));
+      await ask('mouse', { dx: int(b.dx, 4000), dy: int(b.dy, 4000), wheel: int(b.wheel, 6000), hwheel: int(b.hwheel, 6000),
+        button: [0, 1, 2].includes(b.button) ? b.button : 0, what: [1, 2, 3].includes(b.what) ? b.what : 0 });
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/type': {
+      const text = String((await readBody(req)).text ?? '').slice(0, 1000);
+      if (text) await ask('type', { text }, 30000);
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/keys': {
+      const vks = parseKeys((await readBody(req)).keys);
+      if (!vks) return send(res, 400, { error: 'Tuhle klávesu neznám.' });
+      await ask('keys', { vks });
+      return send(res, 200, { ok: true });
+    }
     case 'GET /api/config': return send(res, 200, config);
     case 'PUT /api/config': {
       const next = cleanConfig(await readBody(req));
@@ -413,6 +650,8 @@ const FRIENDLY = {
   'no-mic': 'PC nemá žádný mikrofon.', 'no-speaker': 'PC nemá žádný zvukový výstup.',
   'discord-off': 'Discord na PC neběží nebo ještě není propojený.', 'discord-timeout': 'Discord neodpověděl včas.',
   'app-missing': 'Tahle aplikace už na PC není.', 'helper-timeout': 'PC neodpovědělo včas.', 'helper-stopped': 'Zkus to za chvilku znovu.',
+  'no-media': 'Teď nic nehraje.', 'no-seek': 'Tenhle přehrávač přetáčení neumí.', 'output-failed': 'Výstup se nepodařilo přepnout.',
+  'type-blocked': 'Windows psaní do tohohle okna nepovolily.',
 };
 const server = http.createServer((req, res) => {
   handle(req, res).catch((e) => {
@@ -430,7 +669,8 @@ let closing = false;
 function shutdown(code = 0) {
   closing = true;
   discord.stop();
-  helper?.kill();
+  reader?.kill();
+  presser?.kill();
   gpuProc?.kill();
   process.exit(code);
 }
@@ -447,7 +687,8 @@ function addresses() {
 
 (async () => {
   console.log('Spouštím panel...');
-  startHelper();
+  reader = startHelper();
+  presser = startHelper();
   await loadApps();
   loadConfig();
   sampleCpu();
@@ -456,6 +697,7 @@ function addresses() {
   discord.start();
   await refreshState();
   setInterval(refreshState, 1000);
+  setInterval(remember, 1000);
   server.listen(PORT, HOST, () => {
     const list = HOST === '0.0.0.0' ? addresses() : [HOST];
     console.log('\n  Na tabletu otevři v prohlížeči:\n');

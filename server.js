@@ -57,7 +57,7 @@ function startHelper() {
   };
 }
 let reader = null, presser = null;
-const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam', 'windows']);
+const SLOW = new Set(['state', 'apps', 'icon', 'fileicon', 'top', 'drives', 'seek', 'sleep', 'power', 'screenoff', 'notices', 'steam', 'picture']);
 const ask = (cmd, args = {}, timeout = 15000) => (SLOW.has(cmd) ? reader : presser).ask(cmd, args, timeout);
 
 // ---------- Installed apps and icons ----------
@@ -414,19 +414,28 @@ const tabletVersion = fingerprint(() => crypto.createHash('sha256').update(fs.re
 
 // ---------- Mixer ----------
 const programs = new Map([['system', 'system']]);
-// What can be shared in Discord. Only processes from the last list may be asked for.
-let shareable = new Set();
-async function openWindows() {
-  const list = JSON.parse(await ask('windows')).filter((w) => !/\\(discord\w*|applicationframehost)\.exe$/i.test(w.path));
-  shareable = new Set(list.map((w) => w.pid));
-  return list.map(({ path: file, name, title, ...w }) => {
-    const id = file && hash(file).slice(0, 16);
-    if (id) programs.set(id, file);
-    // Java and Python say nothing about the game or program they run, its window does.
-    const own = !name || /\\(java|javaw|python|pythonw)\.exe$/i.test(file) ? title : name;
-    // Titles may be private, so they follow the same choice as the texts of notifications.
-    return { ...w, id, name: own.slice(0, 80), title: settings.notify === 'full' && title !== own ? title.slice(0, 120) : '' };
-  });
+// Discord has its own window for choosing what to share. While it is being used from the panel,
+// the panel may see Discord and tap into it, at other times not.
+let picking = null;
+function nowPicking() { if (!picking) throw new Error('Výběr už skončil. Ťukni znovu na Sdílet.'); }
+async function closePicker() {
+  if (!picking) return;
+  clearTimeout(picking);
+  picking = null;
+  await ask('pickclose');
+}
+async function openPicker() {
+  if (discord.snapshot().sharing) throw new Error('Už sdílíš. Nejdřív sdílení vypni.');
+  await discord.toggleShare();
+  // A running game that Discord knows is shared right away, without any choice.
+  for (let i = 0; i < 8; i++) {
+    if (discord.snapshot().sharing) return { sharing: true };
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  clearTimeout(picking);
+  picking = setTimeout(() => closePicker().catch(() => {}), 180000);
+  await ask('pickopen');
+  return { sharing: false };
 }
 async function mixer() {
   const m = JSON.parse(await ask('mixer'));
@@ -776,11 +785,20 @@ async function handle(req, res) {
       await discord.play(from, sound);
       return send(res, 200, { ok: true });
     }
-    case 'GET /api/windows': return send(res, 200, await openWindows());
-    case 'POST /api/discord/share': {
-      const { pid } = await readBody(req);
-      if (!shareable.has(pid)) return send(res, 400, { error: 'Tohle okno už není otevřené.' });
-      await discord.share(pid);
+    case 'POST /api/discord/pick': return send(res, 200, await openPicker());
+    case 'GET /api/discord/pick': {
+      nowPicking();
+      return send(res, 200, Buffer.from(await ask('picture'), 'base64'), { 'Content-Type': 'image/jpeg' });
+    }
+    case 'POST /api/discord/pick/tap': {
+      const { x, y, wheel = 0 } = await readBody(req);
+      if (![x, y].every((n) => n >= 0 && n <= 1) || !Number.isInteger(wheel) || Math.abs(wheel) > 2400) return send(res, 400, { error: 'Neplatné místo.' });
+      nowPicking();
+      await ask('picktap', { x, y, wheel });
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/discord/pick/close': {
+      await closePicker();
       return send(res, 200, { ok: true });
     }
     case 'POST /api/discord/setup': discord.setup(String((await readBody(req)).clientId ?? '')); return send(res, 200, { ok: true });
@@ -824,6 +842,7 @@ async function handle(req, res) {
 
 const FRIENDLY = {
   'no-mic': 'PC nemá žádný mikrofon.', 'no-speaker': 'PC nemá žádný zvukový výstup.',
+  'discord-hidden': 'Okno Discordu na PC je zavřené nebo schované. Otevři ho a zkus to znovu.',
   'discord-off': 'Discord na PC neběží nebo ještě není propojený.', 'discord-timeout': 'Discord neodpověděl včas.',
   'app-missing': 'Tahle aplikace už na PC není.', 'helper-timeout': 'PC neodpovědělo včas.', 'helper-stopped': 'Zkus to za chvilku znovu.',
   'no-media': 'Teď nic nehraje.', 'no-seek': 'Tenhle přehrávač přetáčení neumí.', 'output-failed': 'Výstup se nepodařilo přepnout.',

@@ -191,6 +191,7 @@
     <div class="personvol"><div id="personVol" class="slider" aria-label="Hlasitost člověka"></div><output id="personNum"></output></div>
     <div class="row end">
       <button type="button" class="soft" id="personMute"></button>
+      <button type="button" class="solid" id="personClose">Hotovo</button>
     </div>
   </form>
 </dialog>
@@ -199,14 +200,15 @@
   <form method="dialog">
     <h2>Oznámení z PC</h2>
     <div id="noticeItems" class="notices"></div>
+    <div class="row end"><button class="solid">Hotovo</button></div>
   </form>
 </dialog>
 
-<dialog id="share">
+<dialog id="share" class="wide">
   <form method="dialog">
     <h2>Co chceš sdílet?</h2>
-    <div id="shareList" class="sharelist"></div>
-    <div class="row end"><button class="soft">Zrušit</button></div>
+    <img id="sharePic" class="sharepic" alt="Okno Discordu na PC" draggable="false">
+    <div class="row end"><p class="hint">Ťukej do obrázku stejně jako na PC, tahem posouváš.</p><button class="soft">Zavřít</button></div>
   </form>
 </dialog>
 
@@ -215,6 +217,7 @@
     <h2>Nastavení</h2>
     <!-- setform.html -->
     <p id="sTablet" class="hint" hidden></p>
+    <div class="row end"><button type="button" class="solid" id="settingsClose">Hotovo</button></div>
   </form>
 </dialog>
 
@@ -224,6 +227,7 @@
     <p id="fcNow" class="hint"></p>
     <div id="fcHours" class="hours"></div>
     <div id="fcDays" class="days"></div>
+    <div class="row end"><button class="solid">Hotovo</button></div>
   </form>
 </dialog>
 

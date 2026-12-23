@@ -206,32 +206,38 @@ async function callKey(action) {
   if (action === 'discordShare' && !dc.sharing) return openShare();
   act(action);
 }
-function shareOnPc() {
-  $('share').close();
-  toast('Na PC vyber, co chceš sdílet.');
-  act('discordShare');
-}
-async function shareWindow(w) {
-  $('share').close();
-  toast('Spouštím sdílení: ' + w.name);
-  if (!(await tell('/api/discord/share', { pid: w.pid }))) return;
-  setTimeout(() => { if (dc.channel && !dc.sharing) toast('Sdílení se nespustilo. Zkus to vybrat na PC.'); }, 6000);
-}
-// Discord takes a program to share, but not a whole screen; that one can be picked only on the PC.
+// Discord lets nobody choose from outside, so the panel shows its window from the PC and passes the taps on.
 async function openShare() {
-  let list;
-  try { list = await api('GET', '/api/windows'); } catch (e) { if (e.message !== 'pair') shareOnPc(); return; }
+  let r;
+  try { r = await api('POST', '/api/discord/pick', {}); } catch (e) { return fail(e); }
+  if (r.sharing || dc.sharing) return toast('Discord sdílí spuštěnou hru.');
   if (document.querySelector('dialog[open]')) return;
-  const row = (pic, name, sub, run) => {
-    const b = el('button', 'pick', pic, el('span', 'name', name));
-    if (sub) b.append(el('span', 'sub', sub));
-    b.onclick = run;
-    return b;
-  };
-  $('shareList').replaceChildren(
-    ...list.map((w) => row(w.id ? appIcon(w) : svg('desktop'), w.name, [w.small && 'minimalizované', w.title].filter(Boolean).join(', '), () => shareWindow(w))),
-    row(svg('share'), 'Celá obrazovka', 'vybereš na PC', shareOnPc));
+  $('sharePic').removeAttribute('src');
   $('share').showModal();
+  sharePicture();
+}
+// The next picture is asked for only after the last one has come.
+function sharePicture() {
+  if ($('share').open) $('sharePic').src = '/api/discord/pick?' + Date.now();
+}
+$('sharePic').onload = () => { $('sharePic').classList.add('on'); setTimeout(sharePicture, 250); };
+$('sharePic').onerror = () => { if ($('share').open) { $('share').close(); toast('Výběr z PC se nedaří ukázat. Vyber to prosím na PC.'); } };
+$('share').addEventListener('close', () => { $('sharePic').classList.remove('on'); api('POST', '/api/discord/pick/close', {}).catch(() => {}); });
+{
+  const pic = $('sharePic');
+  let from = null;
+  const at = (e) => { const b = pic.getBoundingClientRect(); return { x: clamp01((e.clientX - b.left) / b.width), y: clamp01((e.clientY - b.top) / b.height) }; };
+  const clamp01 = (n) => Math.max(0, Math.min(1, n));
+  const pass = (body) => api('POST', '/api/discord/pick/tap', body).catch(fail);
+  pic.onpointerdown = (e) => { from = { ...at(e), last: e.clientY, moved: false }; pic.setPointerCapture(e.pointerId); };
+  pic.onpointermove = (e) => {
+    if (!from || Math.abs(e.clientY - from.last) < 60) return;
+    from.moved = true;
+    pass({ x: from.x, y: from.y, wheel: Math.round((e.clientY - from.last) / 60) * 120 });
+    from.last = e.clientY;
+  };
+  pic.onpointerup = () => { if (from && !from.moved) pass({ x: from.x, y: from.y }); from = null; };
+  pic.onpointercancel = () => { from = null; };
 }
 
 function setupForm() {
@@ -326,6 +332,7 @@ async function paintPage() {
 
 let told = '';
 function paintDiscord() {
+  if (dc.sharing && $('share').open) { $('share').close(); toast('Sdílíš.'); }
   // The panel stays linked when only the camera and sharing were refused, so the reason is just a short message.
   const word = dc.status !== 'ready' ? '' : dc.asking ? 'Potvrď to na PC v okně Discordu.' : dc.error || '';
   if (word && word !== told && where === 'discord') toast(word);
@@ -362,5 +369,6 @@ function initDiscord() {
     const m = dc.channel?.members.find((x) => x.id === talkingTo);
     if (m) tell('/api/discord/user', { user: m.id, silenced: !m.silenced });
   };
+  $('personClose').onclick = () => $('person').close();
   $('person').addEventListener('close', () => { talkingTo = null; });
 }

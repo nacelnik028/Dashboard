@@ -149,15 +149,21 @@ public static class Deck {
   static extern bool QueryFullProcessImageName(IntPtr h, uint flags, StringBuilder name, ref uint size);
   [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
   delegate bool WindowProc(IntPtr h, IntPtr p);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
   [DllImport("user32.dll")] static extern bool EnumWindows(WindowProc each, IntPtr p);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint what);
-  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
-  [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder text, int size);
-  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
   static extern int SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid iid,
     [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
@@ -250,28 +256,106 @@ public static class Deck {
     return t;
   }
 
-  // Programs with a window a person can see, the one in front first; one entry for each process.
-  public static string Windows() {
-    var o = new StringBuilder("[");
-    var seen = new HashSet<uint>();
-    IntPtr desktop = GetShellWindow();
+  // ----- Discord's own window: what to share is picked there, by taps that come from the panel -----
+  static bool small = false;
+  static IntPtr DiscordWindow() {
+    SetThreadDpiAwarenessContext((IntPtr)(-4)); // real pixels on screens of any scale
+    var pids = new HashSet<uint>();
+    foreach (string name in new[] { "Discord", "DiscordPTB", "DiscordCanary" })
+      foreach (var p in Process.GetProcessesByName(name)) using (p) pids.Add((uint)p.Id);
+    IntPtr best = IntPtr.Zero;
+    long size = -1;
     EnumWindows(delegate(IntPtr h, IntPtr p) {
-      // Skips owned windows (4 = owner), tool windows and those Windows only pretends to show (14 = cloaked).
-      if (h == desktop || !IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || (GetWindowLong(h, -20) & 0x80) != 0) return true;
-      int hidden;
-      if (DwmGetWindowAttribute(h, 14, out hidden, 4) == 0 && hidden != 0) return true;
-      var t = new StringBuilder(300);
-      if (GetWindowText(h, t, t.Capacity) == 0) return true;
-      uint pid;
+      uint pid; RECT r;
       GetWindowThreadProcessId(h, out pid);
-      if (!seen.Add(pid)) return true;
-      string path = PathOf(pid);
-      if (o.Length > 1) o.Append(',');
-      o.Append("{\"pid\":").Append(pid).Append(",\"path\":").Append(Q(path)).Append(",\"name\":").Append(Q(path == "" ? "" : TitleOf(path)))
-       .Append(",\"title\":").Append(Q(t.ToString())).Append(",\"small\":").Append(IsIconic(h) ? "true" : "false").Append('}');
+      if (!pids.Contains(pid) || !IsWindowVisible(h) || !GetWindowRect(h, out r)) return true;
+      long area = (long)(r.R - r.L) * (r.B - r.T);
+      if (area > size) { size = area; best = h; }
       return true;
     }, IntPtr.Zero);
-    return o.Append(']').ToString();
+    if (best == IntPtr.Zero) throw new Exception("discord-hidden");
+    return best;
+  }
+  // A window that is minimized or covered is not drawn, so it stays above the others until the choice is made.
+  public static void PickOpen() {
+    IntPtr h = DiscordWindow();
+    small = IsIconic(h);
+    if (small) ShowWindow(h, 4);
+    SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
+  }
+  public static void PickClose() {
+    IntPtr h = DiscordWindow();
+    SetWindowPos(h, (IntPtr)(-2), 0, 0, 0, 0, 0x13);
+    if (small) ShowWindow(h, 7);
+    small = false;
+  }
+  public static string Picture() {
+    IntPtr h = DiscordWindow();
+    RECT r;
+    if (IsIconic(h) || !GetClientRect(h, out r) || r.R < 50 || r.B < 50) throw new Exception("discord-hidden");
+    using (var full = new Bitmap(r.R, r.B, PixelFormat.Format24bppRgb)) {
+      using (var g = Graphics.FromImage(full)) {
+        IntPtr dc = g.GetHdc();
+        bool ok = PrintWindow(h, dc, 3);
+        g.ReleaseHdc(dc);
+        if (!ok) throw new Exception("discord-hidden");
+      }
+      double k = Math.Min(1, 1600.0 / r.R);
+      int w = (int)(r.R * k), t = (int)(r.B * k);
+      using (var b = new Bitmap(w, t, PixelFormat.Format24bppRgb))
+      using (var ms = new MemoryStream()) {
+        using (var g = Graphics.FromImage(b))
+        using (var look = new ImageAttributes()) {
+          // On an HDR screen Windows hands the picture over darker than it looks.
+          float up = 250f / Math.Max(60, Brightest(full));
+          if (up > 1.15f) look.SetColorMatrix(new ColorMatrix(new[] {
+            new[] { up, 0f, 0f, 0f, 0f }, new[] { 0f, up, 0f, 0f, 0f }, new[] { 0f, 0f, up, 0f, 0f }, new[] { 0f, 0f, 0f, 1f, 0f }, new[] { 0f, 0f, 0f, 0f, 1f } }));
+          g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+          g.DrawImage(full, new Rectangle(0, 0, w, t), 0, 0, r.R, r.B, GraphicsUnit.Pixel, look);
+        }
+        b.Save(ms, ImageFormat.Jpeg);
+        return Convert.ToBase64String(ms.ToArray());
+      }
+    }
+  }
+  // Texts and icons of Discord are always white somewhere, so this tells how dark the picture came out.
+  static int Brightest(Bitmap b) {
+    var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+    try {
+      var row = new byte[b.Width * 3];
+      var count = new int[256];
+      for (int y = 0; y < b.Height; y += 3) {
+        Marshal.Copy((IntPtr)(d.Scan0.ToInt64() + (long)y * d.Stride), row, 0, row.Length);
+        for (int x = 0; x + 2 < row.Length; x += 6) count[Math.Min(row[x], Math.Min(row[x + 1], row[x + 2]))]++;
+      }
+      int seen = 0, v = 255;
+      while (v > 0 && (seen += count[v]) < 12) v--;
+      return v;
+    } finally { b.UnlockBits(d); }
+  }
+  static IntPtr Pair(int x, int y) { return (IntPtr)((y << 16) | (x & 0xFFFF)); }
+  // Place in the window from 0 to 1; wheel other than 0 scrolls there instead of a click.
+  public static void PickTap(double fx, double fy, int wheel) {
+    IntPtr h = DiscordWindow();
+    RECT r;
+    GetClientRect(h, out r);
+    var p = new POINT { X = (int)(fx * (r.R - 1)), Y = (int)(fy * (r.B - 1)) };
+    IntPtr at = Pair(p.X, p.Y);
+    if (wheel != 0) {
+      // Discord takes the wheel only from the real mouse, so the pointer goes there and back.
+      POINT was;
+      ClientToScreen(h, ref p);
+      GetCursorPos(out was);
+      SetCursorPos(p.X, p.Y);
+      System.Threading.Thread.Sleep(15);
+      mouse_event(0x800, 0, 0, wheel, UIntPtr.Zero);
+      System.Threading.Thread.Sleep(25);
+      SetCursorPos(was.X, was.Y);
+      return;
+    }
+    PostMessage(h, 0x200, IntPtr.Zero, at);
+    PostMessage(h, 0x201, (IntPtr)1, at);
+    PostMessage(h, 0x202, IntPtr.Zero, at);
   }
 
   static Dictionary<uint, long> lastTimes = new Dictionary<uint, long>();
@@ -649,7 +733,10 @@ function Invoke-Request($r) {
     'seek'   { Set-Position ([double]$r.position); return $true }
     'top'    { return [Deck]::Top() }
     'drives' { return [Deck]::Drives() }
-    'windows' { return [Deck]::Windows() }
+    'pickopen'  { [Deck]::PickOpen(); return $true }
+    'pickclose' { [Deck]::PickClose(); return $true }
+    'picktap'   { [Deck]::PickTap([double]$r.x, [double]$r.y, [int]$r.wheel); return $true }
+    'picture'   { return [Deck]::Picture() }
     'screenoff' { [Deck]::ScreenOff(); return $true }
     'sleep'  { [Deck]::Sleep(); return $true }
     'power'  { $null = [Diagnostics.Process]::Start((Join-Path $env:SystemRoot 'System32\shutdown.exe'), [string]$r.flags); return $true }

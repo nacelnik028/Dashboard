@@ -376,10 +376,10 @@ function createDiscord({ file, onChange }) {
   const inCall = (what) => { need(); if (!channel) throw new Error(`${what} v hovoru.`); };
 
   // Turning sharing on opens a picker on the PC, so only an early refusal is worth waiting for.
-  async function toggle(cmd, rights, args = {}) {
+  async function toggle(cmd, rights) {
     inCall('Tohle jde jen');
     if (!may(rights)) throw new Error('Kameru a sdílení nejdřív povol na stránce Discord.');
-    const done = call(cmd, args, { timeout: ASK_TIME });
+    const done = call(cmd, {}, { timeout: ASK_TIME });
     done.catch(() => {});
     await Promise.race([done, new Promise((r) => setTimeout(r, 1500))]);
   }
@@ -466,13 +466,6 @@ function createDiscord({ file, onChange }) {
     },
     toggleCamera: () => toggle('TOGGLE_VIDEO', CAMERA),
     toggleShare: () => toggle('TOGGLE_SCREENSHARE', SHARE),
-    // Discord knows only a switch, so sharing that already runs would be turned off by this.
-    async share(pid) {
-      if (sharing) throw new Error('Už sdílíš. Nejdřív sdílení vypni.');
-      try { await toggle('TOGGLE_SCREENSHARE', SHARE, { pid }); } catch (e) {
-        throw e.code ? new Error('Discord tohle okno sdílet nechce. Zkus vybrat na PC.') : e;
-      }
-    },
     async setUser(id, { volume, silenced }) {
       need();
       const m = channel?.members.get(id);

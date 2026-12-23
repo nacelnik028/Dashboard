@@ -351,15 +351,10 @@ h2 { font-size: 19px; font-weight: 620; letter-spacing: -.01em; }
 .person:disabled { cursor: default; color: inherit; }
 .discord .callkeys { grid-template-columns: repeat(6, 1fr); }
 .discord .callkeys button { height: 66px; border-radius: 33px; font-size: 19px; }
-.sharelist { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-height: min(520px, 60dvh); overflow-y: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
-.pick { min-height: 74px; padding: 10px 16px; border-radius: 22px; background: var(--card); box-shadow: var(--edge); display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 14px; align-content: center; align-items: center; text-align: left; }
-.pick > :first-child { grid-row: 1 / span 2; width: 36px; height: 36px; font-size: 30px; }
-.pick img { width: 36px; height: 36px; object-fit: contain; }
-.pick .name, .pick .sub { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick .name { font-weight: 560; }
-.pick .name:last-child { grid-row: 1 / span 2; }
-.pick .sub { color: var(--soft); font-size: 15px; }
-.pick:active { background: var(--accent); color: var(--on-accent); }
+#share { width: min(1240px, 96vw); }
+.sharepic { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100dvh - 210px); border-radius: 18px; touch-action: none; opacity: 0; transition: opacity .2s; }
+.sharepic.on { opacity: 1; }
+#share .hint { margin-right: auto; }
 .board { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
 .board .guilds { flex: none; max-height: 104px; overflow-y: auto; scrollbar-width: none; }
 .sounds:not(.picklist) { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: grid; align-content: start; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); padding: 3px; margin: -3px; }
@@ -464,7 +459,6 @@ input:focus, textarea:focus, select:focus { outline: 0; box-shadow: inset 0 0 0 
 select option { background: var(--sheet); }
 dialog { margin: auto; width: min(620px, 95vw); max-height: calc(100dvh - 32px); border: 0; border-radius: 34px; background: linear-gradient(160deg, oklch(from var(--c1) .31 min(c, .06) h), var(--sheet) 55%); color: var(--text); padding: 28px; box-shadow: var(--edge), 0 40px 90px rgb(0 0 0 / .6); overflow-y: auto; scrollbar-width: none; }
 dialog.wide { width: min(1020px, 96vw); }
-dialog:focus { outline: 0; }
 dialog[open] { animation: appear .22s ease-out; }
 dialog::backdrop { background: rgb(4 6 10 / .66); }
 :where(dialog form, .inspector section) { display: grid; gap: 18px; }
@@ -624,7 +618,7 @@ body:not(.desk) #fUpload { display: none; }
   .dock { gap: 8px; }
   .dock .slider { height: 50px; }
   .themes { grid-template-columns: 1fr 1fr; }
-  .picklist, .sharelist { grid-template-columns: 1fr; }
+  .picklist { grid-template-columns: 1fr; }
   .segment { grid-auto-flow: row; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; animation: none !important; } }

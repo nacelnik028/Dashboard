@@ -149,8 +149,10 @@ public static class Deck {
   static extern bool QueryFullProcessImageName(IntPtr h, uint flags, StringBuilder name, ref uint size);
   [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
   delegate bool WindowProc(IntPtr h, IntPtr p);
+  delegate bool MonitorProc(IntPtr m, IntPtr dc, ref RECT r, IntPtr p);
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] struct PLACEMENT { public int Size, Flags, Show; public POINT Min, Max; public RECT Normal; }
   [DllImport("user32.dll")] static extern bool EnumWindows(WindowProc each, IntPtr p);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -159,11 +161,16 @@ public static class Deck {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
-  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+  [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref PLACEMENT p);
+  [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref PLACEMENT p);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint which);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
+  [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc each, IntPtr p);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
-  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
-  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
   static extern int SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid iid,
     [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
@@ -257,7 +264,11 @@ public static class Deck {
   }
 
   // ----- Discord's own window: what to share is picked there, by taps that come from the panel -----
+  const int PEEK = 24;
+  static IntPtr moved = IntPtr.Zero, above = IntPtr.Zero, front = IntPtr.Zero;
   static bool small = false;
+  static PLACEMENT placed;
+  static RECT stood;
   static IntPtr DiscordWindow() {
     SetThreadDpiAwarenessContext((IntPtr)(-4)); // real pixels on screens of any scale
     var pids = new HashSet<uint>();
@@ -276,21 +287,79 @@ public static class Deck {
     if (best == IntPtr.Zero) throw new Exception("discord-hidden");
     return best;
   }
-  // A window that is minimized or covered is not drawn, so it stays above the others until the choice is made.
+  // The lower right corner of the lowest screen: nothing can lie below it.
+  static POINT Corner() {
+    var c = new POINT { X = int.MinValue, Y = int.MinValue };
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr m, IntPtr dc, ref RECT r, IntPtr p) {
+      if (r.B > c.Y || (r.B == c.Y && r.R > c.X)) { c.X = r.R; c.Y = r.B; }
+      return true;
+    }, IntPtr.Zero);
+    return c;
+  }
+  static bool Away(IntPtr h) {
+    RECT r;
+    return !IsIconic(h) && GetWindowRect(h, out r) && r.T == Corner().Y - PEEK;
+  }
+  static void Place(IntPtr h, int after, int x, int y) { SetWindowPos(h, (IntPtr)after, x, y, 0, 0, 0x11); }
+  // Discord is chosen in on the panel only, so meanwhile its window waits outside the screen. A few points
+  // have to stay visible and on top: Windows does not draw a window that is minimized, covered or wholly outside.
   public static void PickOpen() {
     IntPtr h = DiscordWindow();
+    POINT c = Corner();
+    if (moved == h && !IsIconic(h)) { Place(h, -1, c.X - PEEK, c.Y - PEEK); return; }
+    if (Away(h)) PickClose();
+    placed = new PLACEMENT { Size = Marshal.SizeOf(typeof(PLACEMENT)) };
+    GetWindowPlacement(h, ref placed);
     small = IsIconic(h);
-    if (small) ShowWindow(h, 4);
-    SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
+    above = IntPtr.Zero;
+    front = GetForegroundWindow();
+    if (small) {
+      var p = placed;
+      int w = p.Normal.R - p.Normal.L, t = p.Normal.B - p.Normal.T;
+      p.Flags = 0;
+      p.Show = 4;
+      p.Normal = new RECT { L = c.X - PEEK, T = c.Y - PEEK, R = c.X - PEEK + w, B = c.Y - PEEK + t };
+      SetWindowPlacement(h, ref p);
+    } else {
+      GetWindowRect(h, out stood);
+      // The nearest ordinary window of another program above, to get back under it.
+      uint mine, pid;
+      GetWindowThreadProcessId(h, out mine);
+      for (IntPtr a = GetWindow(h, 3); a != IntPtr.Zero && above == IntPtr.Zero; a = GetWindow(a, 3)) {
+        GetWindowThreadProcessId(a, out pid);
+        if (pid != mine && IsWindowVisible(a) && !IsIconic(a) && (GetWindowLong(a, -20) & 8) == 0) above = a;
+      }
+    }
+    moved = h;
+    Place(h, -1, c.X - PEEK, c.Y - PEEK);
   }
   public static void PickClose() {
     IntPtr h = DiscordWindow();
-    SetWindowPos(h, (IntPtr)(-2), 0, 0, 0, 0, 0x13);
-    if (small) ShowWindow(h, 7);
-    small = false;
+    if (moved != h) {
+      // Left outside by a panel that ended in the middle of choosing.
+      if (Away(h)) Place(h, -2, 80, 80);
+      return;
+    }
+    moved = IntPtr.Zero;
+    // The taps gave Discord the keyboard; it goes back to where it was. Windows allows that only right after some input.
+    if (GetForegroundWindow() == h && front != h && IsWindow(front) && !SetForegroundWindow(front)) {
+      keybd_event(0, 0, 0, UIntPtr.Zero);
+      keybd_event(0, 0, 2, UIntPtr.Zero);
+      SetForegroundWindow(front);
+    }
+    if (small || IsIconic(h)) {
+      SetWindowPos(h, (IntPtr)(-2), 0, 0, 0, 0, 0x13);
+      if (placed.Show == 3) placed.Flags |= 2; // opens maximized again
+      placed.Show = 7;
+      SetWindowPlacement(h, ref placed);
+      return;
+    }
+    Place(h, -2, stood.L, stood.T);
+    if (above != IntPtr.Zero && IsWindow(above)) SetWindowPos(h, above, 0, 0, 0, 0, 0x13);
   }
   public static string Picture() {
     IntPtr h = DiscordWindow();
+    if (Away(h)) SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
     RECT r;
     if (IsIconic(h) || !GetClientRect(h, out r) || r.R < 50 || r.B < 50) throw new Exception("discord-hidden");
     using (var full = new Bitmap(r.R, r.B, PixelFormat.Format24bppRgb)) {
@@ -341,19 +410,12 @@ public static class Deck {
     GetClientRect(h, out r);
     var p = new POINT { X = (int)(fx * (r.R - 1)), Y = (int)(fy * (r.B - 1)) };
     IntPtr at = Pair(p.X, p.Y);
+    PostMessage(h, 0x200, IntPtr.Zero, at);
     if (wheel != 0) {
-      // Discord takes the wheel only from the real mouse, so the pointer goes there and back.
-      POINT was;
       ClientToScreen(h, ref p);
-      GetCursorPos(out was);
-      SetCursorPos(p.X, p.Y);
-      System.Threading.Thread.Sleep(15);
-      mouse_event(0x800, 0, 0, wheel, UIntPtr.Zero);
-      System.Threading.Thread.Sleep(25);
-      SetCursorPos(was.X, was.Y);
+      PostMessage(h, 0x20A, (IntPtr)(long)(uint)(wheel << 16), Pair(p.X, p.Y));
       return;
     }
-    PostMessage(h, 0x200, IntPtr.Zero, at);
     PostMessage(h, 0x201, (IntPtr)1, at);
     PostMessage(h, 0x202, IntPtr.Zero, at);
   }

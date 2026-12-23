@@ -426,14 +426,21 @@ async function closePicker() {
 }
 async function openPicker() {
   if (discord.snapshot().sharing) throw new Error('Už sdílíš. Nejdřív sdílení vypni.');
-  await discord.toggleShare();
-  // A running game that Discord knows is shared right away, without any choice.
-  for (let i = 0; i < 8; i++) {
-    if (discord.snapshot().sharing) return { sharing: true };
-    await new Promise((r) => setTimeout(r, 100));
-  }
   clearTimeout(picking);
   picking = setTimeout(() => closePicker().catch(() => {}), 180000);
+  // Discord goes aside before it opens the choice, or it would flash on the PC. In the tray it has no window yet.
+  await ask('pickopen').catch(() => {});
+  try {
+    await discord.toggleShare();
+    // A running game that Discord knows is shared right away, without any choice.
+    for (let i = 0; i < 8; i++) {
+      if (discord.snapshot().sharing) { await closePicker(); return { sharing: true }; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  } catch (e) {
+    await closePicker().catch(() => {});
+    throw e;
+  }
   await ask('pickopen');
   return { sharing: false };
 }
@@ -862,8 +869,11 @@ server.on('error', (e) => {
 
 // ---------- Start ----------
 let closing = false;
-function shutdown(code = 0) {
+async function shutdown(code = 0) {
+  if (closing) return;
   closing = true;
+  // Discord must not stay outside the screen.
+  if (picking) await Promise.race([closePicker().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
   discord.stop();
   reader?.kill();
   presser?.kill();
@@ -885,6 +895,7 @@ function addresses() {
   console.log('Spouštím panel...');
   reader = startHelper();
   presser = startHelper();
+  ask('pickclose').catch(() => {});
   await loadApps();
   loadConfig();
   dropImages();

@@ -58,7 +58,7 @@ Panel ukazuje hovor, kdo mluví a kdo je ztlumený nebo neslyší, a umí ztlumi
 - **Kdo je v kanálu:** u serverů je počet lidí v hovorech a u kanálů jejich jména, ještě než se připojíš.
 - **Zvuky:** soundboard v hovoru. Zvuk může být i tlačítko na domovské obrazovce: **Přidat → Zvuk**. Zvuky z jiných serverů Discord pouští jen s Nitrem.
 - **Kamera a sdílení obrazovky:** poprvé to panel nabídne povolit a na PC to potvrdíš v okně Discordu. Při sdílení
-  panel ukáže okno Discordu z PC a ťukáním do něj vybereš, co chceš sdílet. Spuštěnou hru, kterou Discord zná, začne sdílet rovnou.
+  panel ukáže okno Discordu z PC a ťukáním do něj vybereš, co chceš sdílet. Na PC se mezitím schová za okraj obrazovky. Spuštěnou hru, kterou Discord zná, začne sdílet rovnou.
 
 Soundboard, kamera a sdílení nejsou v oficiálním návodu Discordu, takže je může změnit bez varování.
 

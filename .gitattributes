@@ -1,0 +1,2 @@
+# Skripty pro Linux musí mít konce řádků LF
+*.sh text eol=lf

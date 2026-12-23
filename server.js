@@ -1,0 +1,466 @@
+'use strict';
+// Tablet deck: serves the touch panel and performs its button presses on this PC.
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const readline = require('node:readline');
+const { createDiscord } = require('./discord.js');
+
+const PORT = Number(process.env.DECK_PORT) || 8420;
+const HOST = process.env.DECK_HOST || '0.0.0.0';
+const DATA = path.join(__dirname, 'data');
+const PUBLIC = path.join(__dirname, 'public');
+const CONFIG_FILE = path.join(DATA, 'config.json');
+const TOKENS_FILE = path.join(DATA, 'pairing.json');
+fs.mkdirSync(DATA, { recursive: true });
+
+// ---------- Windows helper ----------
+let helper = null;
+let nextId = 1;
+const pending = new Map();
+
+function startHelper() {
+  helper = spawn('powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'helper.ps1')],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  helper.stdin.on('error', () => {});
+  helper.stderr.on('data', (d) => console.error('[helper]', String(d).trim()));
+  readline.createInterface({ input: helper.stdout }).on('line', (line) => {
+    let msg;
+    try { msg = JSON.parse(line); } catch { return; }
+    const p = pending.get(msg.id);
+    if (!p) return;
+    pending.delete(msg.id);
+    clearTimeout(p.timer);
+    if (msg.ok) p.resolve(msg.data); else p.reject(new Error(msg.error));
+  });
+  helper.on('error', (e) => console.error('[helper]', e.message));
+  helper.on('close', () => {
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('helper-stopped')); }
+    pending.clear();
+    if (!closing) setTimeout(startHelper, 1500);
+  });
+}
+
+function ask(cmd, args = {}, timeout = 15000) {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error('helper-timeout')); }, timeout);
+    pending.set(id, { resolve, reject, timer });
+    helper.stdin.write(JSON.stringify({ id, cmd, ...args }) + '\n');
+  });
+}
+
+// ---------- Installed apps and icons ----------
+let apps = [];
+async function loadApps() {
+  const list = await ask('apps', {}, 40000);
+  const seen = new Set();
+  apps = list.filter((a) => a.id && !a.id.includes('"') && !seen.has(a.id) && seen.add(a.id))
+    .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+}
+const knownApp = (id) => apps.some((a) => a.id === id);
+
+const icons = new Map();
+function icon(appId) {
+  if (!icons.has(appId)) {
+    const p = ask('icon', { appId }).then((b64) => Buffer.from(b64, 'base64'));
+    p.catch(() => icons.delete(appId));
+    icons.set(appId, p);
+  }
+  return icons.get(appId);
+}
+
+// ---------- Discord ----------
+const streams = new Set();
+const sse = (d) => `event: discord\ndata: ${JSON.stringify(d)}\n\n`;
+const discord = createDiscord({
+  file: path.join(DATA, 'discord.json'),
+  onChange: (d) => { for (const s of streams) s.write(sse(d)); },
+});
+setInterval(() => { for (const s of streams) s.write(':\n\n'); }, 20000).unref();
+
+const avatars = new Map();
+function avatar(user, hash) {
+  const key = `${user}/${hash}`;
+  if (!avatars.has(key)) {
+    if (avatars.size >= 200) avatars.delete(avatars.keys().next().value);
+    const p = fetch(`https://cdn.discordapp.com/avatars/${key}.png?size=128`, { signal: AbortSignal.timeout(10000) }).then(async (r) => {
+      if (!r.ok) throw new Error('avatar');
+      return Buffer.from(await r.arrayBuffer());
+    });
+    p.catch(() => avatars.delete(key));
+    avatars.set(key, p);
+  }
+  return avatars.get(key);
+}
+
+// ---------- Buttons ----------
+const VK = {
+  ctrl: 0x11, shift: 0x10, alt: 0x12, win: 0x5B, enter: 0x0D, esc: 0x1B, tab: 0x09, space: 0x20,
+  backspace: 0x08, delete: 0x2E, insert: 0x2D, home: 0x24, end: 0x23, pageup: 0x21, pagedown: 0x22,
+  left: 0x25, up: 0x26, right: 0x27, down: 0x28, printscreen: 0x2C, pause: 0x13,
+  plus: 0xBB, minus: 0xBD, comma: 0xBC, period: 0xBE,
+};
+for (let i = 1; i <= 24; i++) VK['f' + i] = 0x6F + i;
+for (const c of 'abcdefghijklmnopqrstuvwxyz0123456789') VK[c] = c.toUpperCase().charCodeAt(0);
+
+function parseKeys(text) {
+  const parts = String(text).toLowerCase().split('+').map((s) => s.trim()).filter(Boolean);
+  if (!parts.length || parts.length > 5) return null;
+  const vks = parts.map((p) => VK[p]);
+  return vks.every(Boolean) ? vks : null;
+}
+
+const ACTIONS = {
+  playpause: () => ask('keys', { vks: [0xB3] }),
+  next: () => ask('keys', { vks: [0xB0] }),
+  prev: () => ask('keys', { vks: [0xB1] }),
+  mute: () => ask('mute'),
+  mic: () => ask('mic'),
+  snip: () => ask('keys', { vks: [VK.win, VK.shift, VK.s] }),
+  desktop: () => ask('keys', { vks: [VK.win, VK.d] }),
+  taskmgr: () => ask('keys', { vks: [VK.ctrl, VK.shift, VK.esc] }),
+  lock: () => ask('lock'),
+  discordMute: () => discord.toggleMute(),
+  discordDeaf: () => discord.toggleDeaf(),
+  discordLeave: () => discord.leave(),
+};
+
+function press(b) {
+  if (b.type === 'action') return ACTIONS[b.action]();
+  if (b.type === 'keys') return ask('keys', { vks: parseKeys(b.keys) });
+  if (b.type === 'url') return ask('open', { target: b.url });
+  if (b.type === 'voice') return discord.join(b.channel);
+  if (!knownApp(b.appId)) throw new Error('app-missing');
+  return b.appId.includes('://') ? ask('open', { target: b.appId }) : ask('app', { appId: b.appId });
+}
+
+const SNOWFLAKE = /^\d{17,20}$/;
+const uid = () => crypto.randomBytes(5).toString('hex');
+
+function cleanButton(b) {
+  const out = { id: /^[\w-]{1,20}$/.test(b?.id) ? b.id : uid(), label: String(b?.label ?? '').trim().slice(0, 30), type: b?.type };
+  if (!out.label) throw new Error('Tlačítko potřebuje název.');
+  if (b.type === 'action' && Object.hasOwn(ACTIONS, b.action)) return { ...out, action: b.action };
+  if (b.type === 'keys') {
+    if (!parseKeys(b.keys)) throw new Error('Tuhle zkratku neznám. Zkus třeba Ctrl+Shift+M.');
+    return { ...out, keys: String(b.keys).trim() };
+  }
+  if (b.type === 'url') {
+    let u;
+    try { u = new URL(b.url); } catch { throw new Error('Adresa webu musí začínat https://'); }
+    if (!['http:', 'https:'].includes(u.protocol)) throw new Error('Adresa webu musí začínat https://');
+    return { ...out, url: u.href };
+  }
+  if (b.type === 'voice') {
+    if (!SNOWFLAKE.test(b.channel) || !SNOWFLAKE.test(b.guild)) throw new Error('Vyber hlasový kanál.');
+    return { ...out, channel: b.channel, guild: b.guild };
+  }
+  if (b.type === 'app' && typeof b.appId === 'string' && b.appId.length < 400) return { ...out, appId: b.appId };
+  throw new Error('Vyber, co má tlačítko dělat.');
+}
+
+function cleanConfig(c) {
+  if (!Array.isArray(c?.pages) || !c.pages.length || c.pages.length > 12) throw new Error('Neplatné rozložení.');
+  return {
+    pages: c.pages.map((p) => {
+      if (!Array.isArray(p?.buttons) || p.buttons.length > 60) throw new Error('Neplatné rozložení.');
+      return { name: String(p.name ?? '').trim().slice(0, 20) || 'Stránka', buttons: p.buttons.map(cleanButton) };
+    }),
+  };
+}
+
+function defaultConfig() {
+  const app = (label, ...names) => {
+    for (const n of names) {
+      const a = apps.find((x) => x.name === n);
+      if (a) return { id: uid(), label, type: 'app', appId: a.id };
+    }
+    return null;
+  };
+  const act = (label, action) => ({ id: uid(), label, type: 'action', action });
+  const url = (label, u) => ({ id: uid(), label, type: 'url', url: u });
+  return {
+    pages: [
+      { name: 'Hlavní', buttons: [
+        app('Discord', 'Discord'), app('Spotify', 'Spotify'), app('Steam', 'Steam'), app('Chrome', 'Google Chrome'),
+        app('Firefox', 'Firefox'), app('Soubory', 'Průzkumník souborů'), app('VS Code', 'Visual Studio Code'),
+        app('OBS', 'OBS Studio'), url('YouTube', 'https://www.youtube.com/'),
+        act('Výstřižek', 'snip'), act('Plocha', 'desktop'), act('Správce úloh', 'taskmgr'), act('Zamknout PC', 'lock'),
+      ].filter(Boolean) },
+      { name: 'Hry', buttons: [
+        app('CS2', 'Counter-Strike 2'), app('VALORANT', 'VALORANT'), app('Minecraft', 'Minecraft Launcher'),
+        app('Roblox', 'Roblox Player', 'Roblox'), app('Cyberpunk', 'Cyberpunk 2077'),
+        app('Siege', "Tom Clancy's Rainbow Six Siege"), app('RimWorld', 'RimWorld'), app('Epic Games', 'Epic Games Launcher'),
+      ].filter(Boolean) },
+    ],
+  };
+}
+
+function writeJson(file, value) {
+  fs.writeFileSync(file + '.tmp', JSON.stringify(value, null, 2));
+  fs.renameSync(file + '.tmp', file);
+}
+
+let config = null;
+function loadConfig() {
+  if (fs.existsSync(CONFIG_FILE)) {
+    try { config = cleanConfig(JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))); return; }
+    catch (e) {
+      const backup = CONFIG_FILE.replace('.json', `.vadny-${Date.now()}.json`);
+      fs.copyFileSync(CONFIG_FILE, backup);
+      console.error(`Rozložení tlačítek nešlo načíst (${e.message}). Záloha: ${backup}`);
+    }
+  }
+  config = defaultConfig();
+  writeJson(CONFIG_FILE, config);
+}
+
+// ---------- Live state ----------
+const state = { cpu: 0, ram: null, gpu: null, volume: null, muted: false, mic: null, media: null };
+let art = null;
+
+let lastCpu = null;
+function sampleCpu() {
+  let idle = 0, total = 0;
+  for (const c of os.cpus()) { idle += c.times.idle; for (const t of Object.values(c.times)) total += t; }
+  if (lastCpu && total > lastCpu.total) state.cpu = Math.round(100 * (1 - (idle - lastCpu.idle) / (total - lastCpu.total)));
+  lastCpu = { idle, total };
+  const all = os.totalmem(), used = all - os.freemem();
+  state.ram = { percent: Math.round(100 * used / all), used: used / 2 ** 30, total: all / 2 ** 30 };
+}
+
+let gpuProc = null;
+function watchGpu() {
+  gpuProc = spawn('nvidia-smi', ['--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total',
+    '--format=csv,noheader,nounits', '-l', '2'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  gpuProc.on('error', () => { state.gpu = null; });
+  readline.createInterface({ input: gpuProc.stdout }).on('line', (line) => {
+    const [load, temp, used, total] = line.split(',').map(Number);
+    if (Number.isFinite(load)) state.gpu = { percent: load, temp: Math.round(temp), used: used / 1024, total: total / 1024 };
+  });
+  gpuProc.on('close', (code) => { state.gpu = null; if (!closing && code !== null) setTimeout(watchGpu, 10000); });
+}
+
+function imageType(d) {
+  if (d[0] === 0x89 && d[1] === 0x50) return 'image/png';
+  if (d.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  if (d.toString('latin1', 0, 2) === 'BM') return 'image/bmp';
+  return 'image/jpeg';
+}
+
+let stateBusy = null;
+function refreshState() {
+  stateBusy ??= ask('state').then((s) => {
+    state.volume = s.volume < 0 ? null : s.volume;
+    state.muted = s.muted === 1;
+    state.mic = s.mic < 0 ? null : s.mic === 1 ? 'muted' : 'live';
+    if (s.media) {
+      const { art: b64, ...m } = s.media;
+      if (b64) { const data = Buffer.from(b64, 'base64'); art = { key: m.key, type: imageType(data), data }; }
+      m.art = art?.key === m.key ? crypto.createHash('sha1').update(art.data).digest('hex').slice(0, 12) : null;
+      delete m.key;
+      state.media = m;
+    } else state.media = null;
+  }).catch(() => {}).finally(() => { stateBusy = null; });
+  return stateBusy;
+}
+
+// ---------- Pairing ----------
+const pin = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+const hash = (t) => crypto.createHash('sha256').update(t).digest('hex');
+let tokens = [];
+try { tokens = JSON.parse(fs.readFileSync(TOKENS_FILE, 'utf8')); } catch { /* nothing paired yet */ }
+let wrong = 0, lockedUntil = 0;
+
+function paired(req) {
+  const m = /(?:^|;\s*)deck=([a-f0-9]{64})/.exec(req.headers.cookie || '');
+  return !!m && tokens.includes(hash(m[1]));
+}
+
+function isLocalNetwork(addr) {
+  const a = (addr || '').replace(/^::ffff:/, '');
+  return a === '::1' || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a) || /^(fe80|f[cd])/i.test(a);
+}
+
+// ---------- HTTP ----------
+const TYPES = { '.sh': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
+const FILES = { '/': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js', '/discord.js': 'discord.js', '/icon.svg': 'icon.svg',
+  '/setup.sh': '../dashboard-os/setup.sh', '/check.sh': '../dashboard-os/check.sh' };
+
+function send(res, code, body, headers = {}) {
+  const raw = Buffer.isBuffer(body);
+  res.writeHead(code, { 'Content-Type': raw ? 'application/octet-stream' : 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers });
+  res.end(raw ? body : JSON.stringify(body));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > 200000) { reject(new Error('too-large')); req.destroy(); } else parts.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch { reject(new Error('Neplatný požadavek.')); } });
+    req.on('error', reject);
+  });
+}
+
+async function handle(req, res) {
+  if (!isLocalNetwork(req.socket.remoteAddress)) return send(res, 403, { error: 'Jen z domácí sítě.' });
+  const url = new URL(req.url, 'http://deck');
+  const route = `${req.method} ${url.pathname}`;
+
+  if (req.method === 'GET' && Object.hasOwn(FILES, url.pathname)) {
+    const f = FILES[url.pathname];
+    return send(res, 200, fs.readFileSync(path.join(PUBLIC, f)), { 'Content-Type': TYPES[path.extname(f)],
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'" });
+  }
+  // A custom header cannot be sent by another website without our consent, so it blocks cross-site presses.
+  if (req.method !== 'GET' && req.headers['x-deck'] !== '1') return send(res, 403, { error: 'Neplatný požadavek.' });
+
+  if (route === 'POST /api/pair') {
+    if (Date.now() < lockedUntil) return send(res, 429, { error: 'Moc pokusů. Zkus to za minutu.' });
+    const body = await readBody(req);
+    if (String(body.pin ?? '') !== pin) {
+      if (++wrong >= 5) { wrong = 0; lockedUntil = Date.now() + 60000; }
+      return send(res, 401, { error: 'PIN nesedí. Najdeš ho v okně aplikace na PC.' });
+    }
+    wrong = 0;
+    const token = crypto.randomBytes(32).toString('hex');
+    tokens = [...tokens, hash(token)].slice(-10);
+    writeJson(TOKENS_FILE, tokens);
+    return send(res, 200, { ok: true }, { 'Set-Cookie': `deck=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+  }
+  if (!paired(req)) return send(res, 401, { error: 'pair' });
+
+  switch (route) {
+    case 'GET /api/state': return send(res, 200, { ...state, rev: hash(JSON.stringify(config)).slice(0, 12) });
+    case 'GET /api/config': return send(res, 200, config);
+    case 'PUT /api/config': {
+      const next = cleanConfig(await readBody(req));
+      writeJson(CONFIG_FILE, next);
+      config = next;
+      return send(res, 200, config);
+    }
+    case 'GET /api/apps': await loadApps(); return send(res, 200, apps);
+    case 'GET /api/icon': {
+      const id = url.searchParams.get('app') || '';
+      if (!knownApp(id)) return send(res, 404, { error: 'Neznámá aplikace.' });
+      return send(res, 200, await icon(id), { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' });
+    }
+    case 'GET /api/art':
+      return art ? send(res, 200, art.data, { 'Content-Type': art.type }) : send(res, 404, { error: 'Bez obalu.' });
+    case 'GET /api/events':
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.write(sse(discord.snapshot()));
+      streams.add(res);
+      res.on('close', () => streams.delete(res));
+      return;
+    case 'GET /api/avatar': {
+      const user = url.searchParams.get('user') || '', hash = url.searchParams.get('hash') || '';
+      if (!SNOWFLAKE.test(user) || !/^(a_)?[a-f0-9]{32}$/.test(hash) || !discord.hasAvatar(user, hash)) return send(res, 404, { error: 'Bez obrázku.' });
+      return send(res, 200, await avatar(user, hash), { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' });
+    }
+    case 'GET /api/discord/guilds': return send(res, 200, await discord.guilds());
+    case 'GET /api/discord/channels': {
+      const guild = url.searchParams.get('guild') || '';
+      if (!SNOWFLAKE.test(guild)) return send(res, 400, { error: 'Neznámý server.' });
+      return send(res, 200, await discord.channels(guild));
+    }
+    case 'POST /api/discord/setup': discord.setup(String((await readBody(req)).clientId ?? '')); return send(res, 200, { ok: true });
+    case 'POST /api/discord/authorize': discord.authorize(); return send(res, 200, { ok: true });
+    case 'POST /api/discord/join': {
+      const { channel } = await readBody(req);
+      if (!SNOWFLAKE.test(channel)) return send(res, 400, { error: 'Neznámý kanál.' });
+      await discord.join(channel);
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/discord/user': {
+      const { user, volume, silenced } = await readBody(req);
+      if (volume !== undefined && !Number.isFinite(volume)) return send(res, 400, { error: 'Neplatná hlasitost.' });
+      await discord.setUser(String(user), { volume, silenced: silenced === undefined ? undefined : !!silenced });
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/press': {
+      const { id } = await readBody(req);
+      const b = config.pages.flatMap((p) => p.buttons).find((x) => x.id === id);
+      if (!b) return send(res, 404, { error: 'Tohle tlačítko už neexistuje.' });
+      await press(b);
+      await refreshState();
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/action': {
+      const { action } = await readBody(req);
+      if (!Object.hasOwn(ACTIONS, action)) return send(res, 400, { error: 'Neznámá akce.' });
+      await ACTIONS[action]();
+      await refreshState();
+      return send(res, 200, { ok: true });
+    }
+    case 'POST /api/volume': {
+      const v = Number((await readBody(req)).value);
+      if (!Number.isFinite(v)) return send(res, 400, { error: 'Neplatná hlasitost.' });
+      await ask('volume', { value: Math.round(Math.max(0, Math.min(100, v))) });
+      return send(res, 200, { ok: true });
+    }
+    default: return send(res, 404, { error: 'Nenalezeno.' });
+  }
+}
+
+const FRIENDLY = {
+  'no-mic': 'PC nemá žádný mikrofon.', 'no-speaker': 'PC nemá žádný zvukový výstup.',
+  'discord-off': 'Discord na PC neběží nebo ještě není propojený.', 'discord-timeout': 'Discord neodpověděl včas.',
+  'app-missing': 'Tahle aplikace už na PC není.', 'helper-timeout': 'PC neodpovědělo včas.', 'helper-stopped': 'Zkus to za chvilku znovu.',
+};
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    if (res.headersSent) return res.end();
+    send(res, 400, { error: FRIENDLY[e.message] || e.message || 'Nepovedlo se.' });
+  });
+});
+server.on('error', (e) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} už používá jiný program. Neběží panel už v jiném okně?` : e.message);
+  shutdown(1);
+});
+
+// ---------- Start ----------
+let closing = false;
+function shutdown(code = 0) {
+  closing = true;
+  discord.stop();
+  helper?.kill();
+  gpuProc?.kill();
+  process.exit(code);
+}
+process.on('SIGINT', () => shutdown());
+process.on('SIGTERM', () => shutdown());
+process.on('SIGHUP', () => shutdown());
+
+function addresses() {
+  return Object.entries(os.networkInterfaces())
+    .filter(([name]) => !/vethernet|virtualbox|vmware|loopback|wsl/i.test(name))
+    .flatMap(([, list]) => list).filter((i) => i.family === 'IPv4' && !i.internal && isLocalNetwork(i.address) && !i.address.startsWith('169.254.'))
+    .map((i) => i.address);
+}
+
+(async () => {
+  console.log('Spouštím panel...');
+  startHelper();
+  await loadApps();
+  loadConfig();
+  sampleCpu();
+  setInterval(sampleCpu, 1000);
+  watchGpu();
+  discord.start();
+  await refreshState();
+  setInterval(refreshState, 1000);
+  server.listen(PORT, HOST, () => {
+    const list = HOST === '0.0.0.0' ? addresses() : [HOST];
+    console.log('\n  Na tabletu otevři v prohlížeči:\n');
+    for (const a of list) console.log(`     http://${a}:${PORT}`);
+    console.log(`\n  PIN pro první připojení:  ${pin}\n`);
+    console.log('  Tohle okno nech otevřené, dokud panel používáš.\n');
+  });
+})().catch((e) => { console.error('Panel se nepodařilo spustit:', e.message); shutdown(1); });

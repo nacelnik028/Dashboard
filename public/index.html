@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<form id="pair" class="pair" hidden>
+  <h1>Připojit k PC</h1>
+  <p>Opiš PIN z okna aplikace, které běží na počítači.</p>
+  <input id="pin" inputmode="numeric" autocomplete="off" aria-label="PIN" required>
+  <div id="pad" class="pad"></div>
+  <button class="solid">Připojit</button>
+  <p id="pairError" class="error" role="alert"></p>
+</form>
+
+<main id="deck" class="deck" hidden>
+  <aside class="side">
+    <header class="clock">
+      <time id="time"></time>
+      <span id="date"></span>
+    </header>
+
+    <dl class="meters">
+      <div id="m-cpu"><dt>CPU</dt><dd class="track"><i></i></dd><dd class="num"></dd><dd class="note"></dd></div>
+      <div id="m-gpu"><dt>GPU</dt><dd class="track"><i></i></dd><dd class="num"></dd><dd class="note"></dd></div>
+      <div id="m-ram"><dt>RAM</dt><dd class="track"><i></i></dd><dd class="num"></dd><dd class="note"></dd></div>
+      <div id="m-vram"><dt>VRAM</dt><dd class="track"><i></i></dd><dd class="num"></dd><dd class="note"></dd></div>
+    </dl>
+
+    <section id="voice" class="voice" aria-label="Hovor na Discordu" hidden>
+      <button id="voiceOpen" class="voicehead"><strong id="voiceName"></strong><span id="voiceGuild"></span></button>
+      <div id="voiceFaces" class="faces"></div>
+      <div class="transport">
+        <button data-action="discordMute" id="dMute" aria-label="Ztlumit se v Discordu"></button>
+        <button data-action="discordDeaf" id="dDeaf" aria-label="Vypnout zvuk Discordu"></button>
+        <button data-action="discordLeave" data-icon="leave" class="hang" aria-label="Odejít z hovoru"></button>
+      </div>
+    </section>
+
+    <section class="player" aria-label="Přehrávání">
+      <img id="art" alt="" hidden>
+      <div class="song">
+        <strong id="title"></strong>
+        <span id="artist"></span>
+      </div>
+      <div class="transport">
+        <button data-action="prev" data-icon="prev" aria-label="Předchozí"></button>
+        <button data-action="playpause" data-icon="play" id="play" aria-label="Přehrát nebo pozastavit"></button>
+        <button data-action="next" data-icon="next" aria-label="Další"></button>
+      </div>
+    </section>
+  </aside>
+
+  <section class="main">
+    <nav class="tabs">
+      <div id="tabs" class="tablist"></div>
+      <button id="edit" class="quiet">Upravit</button>
+    </nav>
+    <div id="keys" class="keys"></div>
+    <div id="discord" class="discord" hidden></div>
+    <footer class="sound">
+      <button data-action="mute" data-icon="speaker" id="mute" aria-label="Ztlumit zvuk"></button>
+      <input id="volume" type="range" min="0" max="100" aria-label="Hlasitost">
+      <output id="volNum"></output>
+      <button data-action="mic" id="mic" class="mic"><span data-icon="mic" id="micIcon"></span><span id="micText"></span></button>
+    </footer>
+  </section>
+</main>
+
+<div id="offline" class="offline" hidden>PC neodpovídá. Zkouším se znovu připojit…</div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<dialog id="editor">
+  <form method="dialog" id="editForm">
+    <h2 id="editTitle"></h2>
+    <label>Název<input id="fLabel" maxlength="30" autocomplete="off"></label>
+    <fieldset class="types">
+      <legend>Co má udělat</legend>
+      <label><input type="radio" name="type" value="app"><span>Aplikace</span></label>
+      <label><input type="radio" name="type" value="url"><span>Web</span></label>
+      <label><input type="radio" name="type" value="keys"><span>Zkratka</span></label>
+      <label><input type="radio" name="type" value="action"><span>Funkce</span></label>
+      <label><input type="radio" name="type" value="voice"><span>Hovor</span></label>
+    </fieldset>
+    <div data-for="app">
+      <label>Najít aplikaci<input id="fSearch" type="search" autocomplete="off"></label>
+      <div id="appList" class="applist" role="listbox" aria-label="Aplikace"></div>
+    </div>
+    <label data-for="url">Adresa webu<input id="fUrl" inputmode="url" placeholder="https://" autocomplete="off"></label>
+    <label data-for="keys">Klávesová zkratka<input id="fKeys" placeholder="Ctrl+Shift+M" autocomplete="off"></label>
+    <label data-for="action">Funkce<select id="fAction"></select></label>
+    <div data-for="voice">
+      <p id="fVoiceOff">Nejdřív propoj Discord na stránce Discord.</p>
+      <div id="fVoice" class="pair2">
+        <label>Server<select id="fGuild"></select></label>
+        <label>Hlasový kanál<select id="fChannel"></select></label>
+      </div>
+    </div>
+    <p id="editError" class="error" role="alert"></p>
+    <div class="row" id="moveRow">
+      <button type="button" class="quiet" id="moveL">Posunout vlevo</button>
+      <button type="button" class="quiet" id="moveR">Posunout vpravo</button>
+      <button type="button" class="quiet danger" id="remove">Smazat</button>
+    </div>
+    <div class="row end">
+      <button type="button" class="quiet" id="cancel">Zrušit</button>
+      <button type="submit" class="solid">Uložit</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="pageEditor">
+  <form method="dialog" id="pageForm">
+    <h2 id="pageTitle"></h2>
+    <label>Název stránky<input id="pName" maxlength="20" autocomplete="off"></label>
+    <p id="pageError" class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" class="quiet danger" id="pageRemove">Smazat stránku</button>
+      <button type="button" class="quiet" id="pageCancel">Zrušit</button>
+      <button type="submit" class="solid">Uložit</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="person">
+  <form method="dialog">
+    <h2 id="personName"></h2>
+    <div class="sound">
+      <input id="personVol" type="range" min="0" max="200" step="5" aria-label="Hlasitost člověka">
+      <output id="personNum"></output>
+    </div>
+    <div class="row end">
+      <button type="button" class="quiet" id="personMute"></button>
+      <button type="button" class="solid" id="personClose">Hotovo</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/discord.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

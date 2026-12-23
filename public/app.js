@@ -139,6 +139,7 @@ function render() {
       k.dataset.id = b.id;
       if (b.type === 'action') k.dataset.act = b.action;
       if (b.type === 'voice') k.dataset.channel = b.channel;
+      if (b.type === 'sound') k.dataset.sound = b.sound;
       dress(k, b);
       k.onclick = () => { if (!editing) press(b, k); };
       return k;
@@ -193,6 +194,7 @@ function paintKeys() {
   for (const k of document.querySelectorAll('.key[data-act]')) {
     const a = k.dataset.act;
     k.classList.toggle('off', (a === 'mic' && live.mic === 'muted') || (a === 'mute' && !!live.muted) || (a === 'discordMute' && !!dc.mute) || (a === 'discordDeaf' && !!dc.deaf));
+    k.classList.toggle('joined', (a === 'discordCamera' && !!dc.camera) || (a === 'discordShare' && !!dc.sharing));
   }
 }
 
@@ -390,12 +392,11 @@ function paint(s) {
   setText('artist', m?.artist || (m ? '' : 'Pusť si něco na PC'));
   setText('miniTitle', m?.title || 'Nic nehraje');
   setText('miniArtist', m?.artist || '');
-  setText('aSong', m?.playing ? [m.title, m.artist].filter(Boolean).join(', ') : '');
   for (const b of document.querySelectorAll('[data-play]')) setIcon(b, m?.playing ? 'pause' : 'play');
   const src = m?.art ? '/api/art?k=' + m.art : '';
   if ($('art').hidden !== !src) { $('art').hidden = !src; paintColors(); }
-  for (const id of ['miniArt', 'aArt']) $(id).hidden = !src || (id === 'aArt' && !m.playing);
-  if (src && $('art').getAttribute('src') !== src) for (const id of ['art', 'miniArt', 'aArt']) $(id).src = src;
+  $('miniArt').hidden = !src;
+  if (src && $('art').getAttribute('src') !== src) for (const id of ['art', 'miniArt']) $(id).src = src;
   paintProgress();
 
   if (s.volume != null && !volume.held && sendVolume.quiet()) { volume.set(s.volume); volNum.textContent = s.volume; }
@@ -528,21 +529,25 @@ function rest() { $('ambient').hidden = false; tick(); }
 function wake() { touched = Date.now(); if (!$('ambient').hidden) { $('ambient').hidden = true; if (where === 'mixer') mixLoop(); } }
 $('rest').onclick = rest;
 $('ambient').addEventListener('click', wake);
+// Only touching the panel counts: the PC is mostly in use while the tablet just stands beside it.
 function restIfIdle() {
-  const limit = (settings?.ambient || 0) * 60;
-  if (!limit || !$('ambient').hidden || $('deck').hidden || editing || running() || dc.channel || document.querySelector('dialog[open]')) return;
-  if (Date.now() - touched > limit * 1000 && (live.idle ?? 0) > limit) rest();
+  const limit = (settings?.ambient || 0) * 60000;
+  if (!limit || Date.now() - touched < limit || studio || !$('ambient').hidden || $('deck').hidden || !$('alarm').hidden) return;
+  // Somebody may be watching the countdown, and a half-edited button would be lost.
+  if ((where === 'timer' && running()) || $('editor').open) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  rest();
 }
 
 function tick() {
   const d = new Date();
   const time = d.toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' }), date = d.toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' });
-  for (const id of ['time', 'railTime', 'aTime']) setText(id, time);
+  for (const id of ['time', 'railTime']) setText(id, time);
+  setText('aTime', d.toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit', second: '2-digit' }));
   setText('date', date);
-  setText('aDate', date + (forecast ? `, ${forecast.temp}° a ${sky(forecast.code, forecast.day).text}` : ''));
   // Drifts slowly so the same pixels are not lit for hours.
   const m = d.getHours() * 60 + d.getMinutes();
-  $('ambientBox').style.transform = `translate(${Math.sin(m / 7) * 3}vw, ${Math.cos(m / 11) * 4}vh)`;
+  $('aTime').style.transform = `translate(${Math.sin(m / 7) * 3}vw, ${Math.cos(m / 11) * 4}vh)`;
   if (d.getMinutes() === 0 && d.getSeconds() === 0) paintColors();
   paintProgress();
   restIfIdle();
@@ -594,7 +599,8 @@ initRemote();
 initTimer();
 paintColors();
 tick();
-setInterval(tick, 1000);
+// Right after each full second, so the seconds of the quiet mode never skip.
+(function beat() { setTimeout(() => { tick(); beat(); }, 1005 - (Date.now() % 1000)); })();
 setInterval(poll, 1000);
 setInterval(loadWeather, 10 * 60000);
 document.addEventListener('visibilitychange', () => { poll(); if (where === 'mixer') mixLoop(); });

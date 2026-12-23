@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 
 const SCOPES = ['identify', 'rpc', 'rpc.voice.read', 'rpc.voice.write'];
+// The camera and screen sharing have rights of their own; without them the rest still works.
+const CAMERA = ['rpc.video.read', 'rpc.video.write'], SHARE = ['rpc.screenshare.read', 'rpc.screenshare.write'];
 const REDIRECT = 'http://localhost';
 const TOKEN_URL = 'https://discord.com/api/oauth2/token';
 const DAY = 86400000;
@@ -20,6 +22,7 @@ function createDiscord({ file, onChange }) {
   let status = saved.clientId ? 'connecting' : 'setup';
   let error = '';
   let me = null, mute = false, deaf = false, channel = null;
+  let scopes = [], camera = false, sharing = false, asking = false, keep = null;
   let sock = null, retry = null, generation = 0, wantAuth = false, stopped = false;
   const pending = new Map();
 
@@ -34,10 +37,12 @@ function createDiscord({ file, onChange }) {
     queued ??= setTimeout(() => { queued = null; onChange(snapshot()); }, 30);
   }
   function set(next, message = '') { status = next; error = message; changed(); }
+  const may = (list) => list.every((s) => scopes.includes(s));
   function snapshot() {
     return {
       status, error, clientId: saved.clientId || '', me, mute: mute || deaf, deaf, recent: saved.recent || [],
-      channel: channel && { id: channel.id, name: channel.name, guild: channel.guild, members: [...channel.members.values()] },
+      camera, sharing, asking, extras: may(CAMERA) && may(SHARE),
+      channel: channel && { id: channel.id, name: channel.name, guild: channel.guild, guildId: channel.guildId, members: [...channel.members.values()] },
     };
   }
 
@@ -51,12 +56,30 @@ function createDiscord({ file, onChange }) {
     });
   }
 
-  function write(op, body) {
+  function write(op, body, s = sock) {
     const data = Buffer.from(JSON.stringify(body));
     const head = Buffer.alloc(8);
     head.writeUInt32LE(op, 0);
     head.writeUInt32LE(data.length, 4);
-    sock.write(Buffer.concat([head, data]));
+    s.write(Buffer.concat([head, data]));
+  }
+
+  // Cuts the stream into messages. `open` says whether anybody still listens.
+  function listen(s, open, each) {
+    let buf = Buffer.alloc(0);
+    s.on('error', () => {});
+    s.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      while (open() && buf.length >= 8) {
+        const op = buf.readUInt32LE(0), len = buf.readUInt32LE(4);
+        if (len > 16 * 1024 * 1024) return s.destroy();
+        if (buf.length < 8 + len) return;
+        let msg = null;
+        try { msg = JSON.parse(buf.toString('utf8', 8, 8 + len)); } catch { /* ignore a broken frame */ }
+        buf = buf.subarray(8 + len);
+        if (msg) each(op, msg);
+      }
+    });
   }
 
   function again(ms) {
@@ -70,6 +93,7 @@ function createDiscord({ file, onChange }) {
     generation++;
     subscribed = null;
     channel = null;
+    camera = sharing = false;
     s?.destroy();
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('discord-off')); }
     pending.clear();
@@ -86,23 +110,11 @@ function createDiscord({ file, onChange }) {
     if (!s) { set('offline'); return again(5000); }
 
     sock = s;
-    let buf = Buffer.alloc(0);
-    s.on('error', () => {});
-    s.on('data', (d) => {
-      buf = Buffer.concat([buf, d]);
-      while (sock === s && buf.length >= 8) {
-        const op = buf.readUInt32LE(0), len = buf.readUInt32LE(4);
-        if (len > 16 * 1024 * 1024) return s.destroy();
-        if (buf.length < 8 + len) return;
-        let msg = null;
-        try { msg = JSON.parse(buf.toString('utf8', 8, 8 + len)); } catch { /* ignore a broken frame */ }
-        buf = buf.subarray(8 + len);
-        if (msg) receive(op, msg);
-      }
-    });
+    listen(s, () => sock === s, receive);
     s.on('close', () => {
       if (sock !== s) return;
       drop();
+      keep = null;
       set('offline');
       again(3000);
     });
@@ -159,6 +171,7 @@ function createDiscord({ file, onChange }) {
   async function authenticate() {
     const d = await call('AUTHENTICATE', { access_token: saved.access });
     me = d.user?.id || null;
+    scopes = d.scopes || [];
   }
 
   async function login() {
@@ -190,18 +203,69 @@ function createDiscord({ file, onChange }) {
     const mine = generation;
     set('waiting');
     try {
-      const verifier = crypto.randomBytes(48).toString('base64url');
-      const { code } = await call('AUTHORIZE', {
-        client_id: saved.clientId, scopes: SCOPES, response_type: 'code',
-        code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
-      }, { timeout: 300000 });
-      await token({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: REDIRECT });
+      const send = (args) => call('AUTHORIZE', args, { timeout: ASK_TIME });
+      await consent(send, [...SCOPES, ...CAMERA, ...SHARE]).catch((e) => { if (!unknownScope(e)) throw e; return consent(send, SCOPES); });
       await authenticate();
     } catch (e) {
       if (mine !== generation) return;
-      return set('authorize', e.message === 'discord-timeout' ? 'Potvrzení v Discordu vypršelo.' : `Propojení se nepovedlo: ${e.message}`);
+      return set('authorize', refusal(e));
     }
     if (mine === generation) await begin();
+  }
+
+  const ASK_TIME = 300000;
+  const unknownScope = (e) => /invalid_scope/i.test(e.message);
+  const refusal = (e) => (e.message === 'discord-timeout' ? 'Potvrzení v Discordu vypršelo.'
+    : /access_denied/i.test(e.message) ? 'V Discordu jsi to nepotvrdil.' : `Propojení se nepovedlo: ${e.message}`);
+  // The window in Discord and the exchange of its answer for a login.
+  async function consent(send, list) {
+    const verifier = crypto.randomBytes(48).toString('base64url');
+    const { code } = await send({
+      client_id: saved.clientId, scopes: list, response_type: 'code',
+      code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+    });
+    await token({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: REDIRECT });
+  }
+
+  // Asks on a second connection. Discord signs a connection in only once, and dropping the first one
+  // before the answer would give back a microphone muted from the panel.
+  async function askAside(args) {
+    const s = await openPipe();
+    if (!s) throw new Error('discord-off');
+    let timer;
+    try {
+      return await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('discord-timeout')), ASK_TIME);
+        s.on('close', () => reject(new Error('Discord spojení ukončil.')));
+        listen(s, () => !s.destroyed, (op, msg) => {
+          if (op === OP.PING) write(OP.PONG, msg, s);
+          else if (op === OP.CLOSE) reject(new Error(msg.message || 'Discord spojení ukončil.'));
+          else if (msg.evt === 'READY') write(OP.FRAME, { cmd: 'AUTHORIZE', args, nonce: crypto.randomUUID() }, s);
+          else if (msg.evt === 'ERROR') reject(new Error(msg.data?.message || 'Discord to odmítl.'));
+          else if (msg.cmd === 'AUTHORIZE') resolve(msg.data);
+        });
+        write(OP.HANDSHAKE, { v: 1, client_id: saved.clientId }, s);
+      });
+    } finally { clearTimeout(timer); s.destroy(); }
+  }
+  // Already linked and only asking for the camera and sharing: a refusal must not cost the link there is.
+  async function askMore() {
+    if (asking) return;
+    asking = true;
+    error = '';
+    changed();
+    const client = saved.clientId;
+    try {
+      await consent(askAside, [...SCOPES, ...CAMERA, ...SHARE]);
+      asking = false;
+      if (stopped || client !== saved.clientId) return;
+      keep = { mute, deaf };
+      connect();
+    } catch (e) {
+      asking = false;
+      error = unknownScope(e) ? 'Discord kameru a sdílení pro panel nepovolil.' : refusal(e);
+      changed();
+    }
   }
 
   // ---------- Voice ----------
@@ -211,6 +275,10 @@ function createDiscord({ file, onChange }) {
     try {
       for (const evt of ['VOICE_SETTINGS_UPDATE', 'VOICE_CHANNEL_SELECT']) await call('SUBSCRIBE', {}, { evt });
       settings(await call('GET_VOICE_SETTINGS'));
+      if (keep && ((keep.mute && !mute) || (keep.deaf && !deaf))) settings(await call('SET_VOICE_SETTINGS', keep));
+      keep = null;
+      if (may(CAMERA)) await call('SUBSCRIBE', {}, { evt: 'VIDEO_STATE_UPDATE' }).catch(() => {});
+      if (may(SHARE)) await call('SUBSCRIBE', {}, { evt: 'SCREENSHARE_STATE_UPDATE' }).catch(() => {});
       set('ready');
       await loadChannel();
     } catch (e) {
@@ -253,7 +321,7 @@ function createDiscord({ file, onChange }) {
       subscribed = null;
       for (const evt of CHANNEL_EVENTS) call('UNSUBSCRIBE', { channel_id: old }, { evt }).catch(() => {});
     }
-    if (!c) { channel = null; return changed(); }
+    if (!c) { channel = null; camera = sharing = false; return changed(); }
     if (subscribed !== c.id) {
       channel = null;
       await Promise.all(CHANNEL_EVENTS.map((evt) => call('SUBSCRIBE', { channel_id: c.id }, { evt })));
@@ -264,7 +332,7 @@ function createDiscord({ file, onChange }) {
     }
     const guild = c.guild_id ? (await call('GET_GUILD', { guild_id: c.guild_id }).catch(() => null))?.name || '' : '';
     const fresh = !channel;
-    channel = { id: c.id, name: c.name || 'Soukromý hovor', guild, members: new Map((c.voice_states || []).map((s) => [s.user.id, member(s)])) };
+    channel = { id: c.id, name: c.name || 'Soukromý hovor', guild, guildId: c.guild_id || '', members: new Map((c.voice_states || []).map((s) => [s.user.id, member(s)])) };
     if (fresh && c.guild_id) {
       saved.recent = [{ id: c.id, name: channel.name, guild }, ...(saved.recent || []).filter((r) => r.id !== c.id)].slice(0, 6);
       save();
@@ -276,6 +344,8 @@ function createDiscord({ file, onChange }) {
     if (evt === 'READY') { set('connecting'); login(); return; }
     if (evt === 'VOICE_SETTINGS_UPDATE') return settings(d);
     if (evt === 'VOICE_CHANNEL_SELECT') { loadChannel().catch(() => {}); return; }
+    if (evt === 'VIDEO_STATE_UPDATE') { camera = !!d.active; return changed(); }
+    if (evt === 'SCREENSHARE_STATE_UPDATE') { sharing = !!d.active; return changed(); }
     if (!channel) return;
     if (evt === 'VOICE_STATE_CREATE' || evt === 'VOICE_STATE_UPDATE') channel.members.set(d.user.id, member(d));
     else if (evt === 'VOICE_STATE_DELETE') channel.members.delete(d.user.id);
@@ -288,6 +358,39 @@ function createDiscord({ file, onChange }) {
   }
 
   const need = () => { if (status !== 'ready') throw new Error('discord-off'); };
+  const inCall = (what) => { need(); if (!channel) throw new Error(`${what} v hovoru.`); };
+
+  // Turning sharing on opens a picker on the PC, so only an early refusal is worth waiting for.
+  async function toggle(cmd, rights) {
+    inCall('Tohle jde jen');
+    if (!may(rights)) throw new Error('Kameru a sdílení nejdřív povol na stránce Discord.');
+    const done = call(cmd, {}, { timeout: ASK_TIME });
+    done.catch(() => {});
+    await Promise.race([done, new Promise((r) => setTimeout(r, 1500))]);
+  }
+
+  // ---------- People in other channels ----------
+  const isVoice = (c) => c.type === 2;
+  let voiceList = null;
+  async function allVoice() {
+    if (!voiceList || Date.now() - voiceList.at > 300000) {
+      const { guilds } = await call('GET_GUILDS');
+      const lists = await Promise.all(guilds.map((g) => call('GET_CHANNELS', { guild_id: g.id }).catch(() => ({ channels: [] }))));
+      voiceList = { at: Date.now(), ids: lists.flatMap((l) => l.channels.filter(isVoice).map((c) => c.id)) };
+    }
+    return voiceList.ids;
+  }
+  // Pictures the panel may ask for: only of people it has really shown.
+  const shown = new Map();
+  function face(s) {
+    const m = member(s);
+    if (m.avatar) {
+      shown.delete(m.id);
+      shown.set(m.id, m.avatar);
+      if (shown.size > 500) shown.delete(shown.keys().next().value);
+    }
+    return { id: m.id, name: m.name, avatar: m.avatar };
+  }
 
   return {
     snapshot,
@@ -297,10 +400,11 @@ function createDiscord({ file, onChange }) {
       if (!/^\d{17,20}$/.test(clientId)) throw new Error('Application ID je číslo se 17 až 20 číslicemi.');
       if (clientId !== saved.clientId) { saved = { clientId }; save(); }
       wantAuth = true;
+      voiceList = null;
       set('connecting');
       connect();
     },
-    authorize() { if (!sock) throw new Error('discord-off'); authorize(); },
+    authorize() { if (!sock) throw new Error('discord-off'); if (status === 'ready') askMore(); else authorize(); },
     async toggleMute() {
       need();
       // Unmuting while deafened has to undeafen too, the same as in Discord.
@@ -319,8 +423,34 @@ function createDiscord({ file, onChange }) {
     async channels(guildId) {
       need();
       const list = (await call('GET_CHANNELS', { guild_id: guildId })).channels;
-      return list.filter((c) => c.type === 2).map((c) => ({ id: c.id, name: c.name }));
+      return list.filter(isVoice).map((c) => ({ id: c.id, name: c.name }));
     },
+    // Occupied channels among those asked for, or among all of them.
+    async people(ids) {
+      need();
+      const found = await Promise.all((ids || await allVoice()).map((id) => call('GET_CHANNEL', { channel_id: id }).catch(() => null)));
+      return found.filter((c) => c?.voice_states?.length)
+        .map((c) => ({ id: c.id, guild: c.guild_id || '', count: c.voice_states.length, people: c.voice_states.slice(0, 4).map(face) }));
+    },
+    async sounds() {
+      need();
+      const [list, { guilds }] = await Promise.all([call('GET_SOUNDBOARD_SOUNDS'), call('GET_GUILDS')]);
+      const names = new Map(guilds.map((g) => [g.id, g.name]));
+      return list.filter((s) => s.available !== false).map((s) => ({
+        id: String(s.sound_id), from: names.has(s.guild_id) ? s.guild_id : '0', guild: names.get(s.guild_id) || 'Discord',
+        name: s.name, emoji: (!s.emoji_id && s.emoji_name) || '', emojiId: s.emoji_id || '',
+      }));
+    },
+    async play(from, id) {
+      inCall('Zvuk jde pustit jen');
+      try { await call('PLAY_SOUNDBOARD_SOUND', { guild_id: from, sound_id: id }); } catch (e) {
+        if (e.message.startsWith('discord-')) throw e;
+        throw new Error(from !== '0' && from !== channel?.guildId ? 'Discord zvuk nepustil. Zvuky z jiných serverů jdou jen s Nitrem.'
+          : 'Discord zvuk nepustil. Zkontroluj, že nejsi ztlumený.');
+      }
+    },
+    toggleCamera: () => toggle('TOGGLE_VIDEO', CAMERA),
+    toggleShare: () => toggle('TOGGLE_SCREENSHARE', SHARE),
     async setUser(id, { volume, silenced }) {
       need();
       const m = channel?.members.get(id);
@@ -331,7 +461,7 @@ function createDiscord({ file, onChange }) {
       await call('SET_USER_VOICE_SETTINGS', args);
       changed();
     },
-    hasAvatar: (id, hash) => channel?.members.get(id)?.avatar === hash,
+    hasAvatar: (id, hash) => channel?.members.get(id)?.avatar === hash || shown.get(id) === hash,
   };
 }
 

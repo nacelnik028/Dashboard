@@ -119,19 +119,19 @@ const discord = createDiscord({
 });
 setInterval(() => { for (const s of streams) s.write(':\n\n'); }, 20000).unref();
 
-const avatars = new Map();
-function avatar(user, hash) {
-  const key = `${user}/${hash}`;
-  if (!avatars.has(key)) {
-    if (avatars.size >= 200) avatars.delete(avatars.keys().next().value);
-    const p = fetch(`https://cdn.discordapp.com/avatars/${key}.png?size=128`, { signal: AbortSignal.timeout(10000) }).then(async (r) => {
-      if (!r.ok) throw new Error('avatar');
+// Faces and emojis are kept in memory, so Discord is asked for each only once.
+const discordPics = new Map();
+function discordPic(key) {
+  if (!discordPics.has(key)) {
+    if (discordPics.size >= 400) discordPics.delete(discordPics.keys().next().value);
+    const p = fetch('https://cdn.discordapp.com/' + key, { signal: AbortSignal.timeout(10000) }).then(async (r) => {
+      if (!r.ok) throw new Error('Bez obrázku.');
       return Buffer.from(await r.arrayBuffer());
     });
-    p.catch(() => avatars.delete(key));
-    avatars.set(key, p);
+    p.catch(() => discordPics.delete(key));
+    discordPics.set(key, p);
   }
-  return avatars.get(key);
+  return discordPics.get(key);
 }
 
 // ---------- Buttons ----------
@@ -175,6 +175,8 @@ const ACTIONS = {
   discordMute: () => discord.toggleMute(),
   discordDeaf: () => discord.toggleDeaf(),
   discordLeave: () => discord.leave(),
+  discordCamera: () => discord.toggleCamera(),
+  discordShare: () => discord.toggleShare(),
 };
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -193,11 +195,14 @@ function press(b) {
   if (b.type === 'keys') return ask('keys', { vks: parseKeys(b.keys) });
   if (b.type === 'url') return ask('open', { target: b.url });
   if (b.type === 'voice') return discord.join(b.channel);
+  if (b.type === 'sound') return discord.play(b.from, b.sound);
   if (!knownApp(b.appId)) throw new Error('app-missing');
   return b.appId.includes('://') ? ask('open', { target: b.appId }) : ask('app', { appId: b.appId });
 }
 
 const SNOWFLAKE = /^\d{17,20}$/;
+// Sounds that come with Discord have short numbers and belong to server 0.
+const SOUND = /^\d{1,20}$/;
 const uid = () => crypto.randomBytes(5).toString('hex');
 
 function cleanButton(b) {
@@ -233,6 +238,10 @@ function cleanButton(b) {
   if (b.type === 'voice') {
     if (!SNOWFLAKE.test(b.channel) || !SNOWFLAKE.test(b.guild)) throw new Error('Vyber hlasový kanál.');
     return { ...out, channel: b.channel, guild: b.guild };
+  }
+  if (b.type === 'sound') {
+    if (!SOUND.test(b.sound) || !SOUND.test(b.from)) throw new Error('Vyber zvuk ze seznamu.');
+    return { ...out, sound: b.sound, from: b.from, ...(SNOWFLAKE.test(b.emojiId) ? { emojiId: b.emojiId } : {}) };
   }
   if (b.type === 'app' && typeof b.appId === 'string' && b.appId.length < 400) return { ...out, appId: b.appId };
   throw new Error('Vyber, co má tlačítko dělat.');
@@ -423,7 +432,7 @@ function program(id) {
 }
 
 // ---------- Live state ----------
-const state = { cpu: 0, cores: [], ram: null, gpu: null, net: null, volume: null, muted: false, mic: null, media: null, idle: 0 };
+const state = { cpu: 0, cores: [], ram: null, gpu: null, net: null, volume: null, muted: false, mic: null, media: null };
 const past = { cpu: [], gpu: [], down: [], up: [] };
 function remember() {
   for (const [k, v] of Object.entries({ cpu: state.cpu, gpu: state.gpu?.percent ?? null, down: state.net?.down ?? 0, up: state.net?.up ?? 0 })) {
@@ -485,7 +494,6 @@ function refreshState() {
     state.volume = s.volume < 0 ? null : s.volume;
     state.muted = s.muted === 1;
     state.mic = s.mic < 0 ? null : s.mic === 1 ? 'muted' : 'live';
-    state.idle = s.idle;
     sampleNet(s.net);
     if (s.media) {
       const { art: b64, ...m } = s.media;
@@ -726,13 +734,30 @@ async function handle(req, res) {
     case 'GET /api/avatar': {
       const user = url.searchParams.get('user') || '', hash = url.searchParams.get('hash') || '';
       if (!SNOWFLAKE.test(user) || !/^(a_)?[a-f0-9]{32}$/.test(hash) || !discord.hasAvatar(user, hash)) return send(res, 404, { error: 'Bez obrázku.' });
-      return send(res, 200, await avatar(user, hash), { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' });
+      return send(res, 200, await discordPic(`avatars/${user}/${hash}.png?size=128`), { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' });
+    }
+    case 'GET /api/emoji': {
+      const id = url.searchParams.get('id') || '';
+      if (!SNOWFLAKE.test(id)) return send(res, 404, { error: 'Bez obrázku.' });
+      return send(res, 200, await discordPic(`emojis/${id}.webp?size=128`), { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=604800' });
     }
     case 'GET /api/discord/guilds': return send(res, 200, await discord.guilds());
     case 'GET /api/discord/channels': {
       const guild = url.searchParams.get('guild') || '';
       if (!SNOWFLAKE.test(guild)) return send(res, 400, { error: 'Neznámý server.' });
       return send(res, 200, await discord.channels(guild));
+    }
+    case 'GET /api/discord/people': {
+      const ids = url.searchParams.get('ids');
+      const list = ids === null ? null : ids.split(',').filter((x) => SNOWFLAKE.test(x)).slice(0, 100);
+      return send(res, 200, await discord.people(list));
+    }
+    case 'GET /api/discord/sounds': return send(res, 200, await discord.sounds());
+    case 'POST /api/discord/sound': {
+      const { from, sound } = await readBody(req);
+      if (!SOUND.test(from) || !SOUND.test(sound)) return send(res, 400, { error: 'Neznámý zvuk.' });
+      await discord.play(from, sound);
+      return send(res, 200, { ok: true });
     }
     case 'POST /api/discord/setup': discord.setup(String((await readBody(req)).clientId ?? '')); return send(res, 200, { ok: true });
     case 'POST /api/discord/authorize': discord.authorize(); return send(res, 200, { ok: true });

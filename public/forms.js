@@ -3,11 +3,12 @@
 const ACTION_NAMES = {
   playpause: 'Přehrát / pozastavit', next: 'Další skladba', prev: 'Předchozí skladba', mute: 'Ztlumit zvuk', volup: 'Hlasitěji', voldown: 'Tišeji',
   mic: 'Ztlumit mikrofon', discordMute: 'Discord: ztlumit se', discordDeaf: 'Discord: vypnout zvuk', discordLeave: 'Discord: odejít z hovoru',
+  discordCamera: 'Discord: kamera', discordShare: 'Discord: sdílení',
   snip: 'Výstřižek obrazovky', screenshot: 'Uložit snímek obrazovky', record: 'Nahrávat hru', desktop: 'Zobrazit plochu', taskview: 'Přehled oken',
   taskmgr: 'Správce úloh', lock: 'Zamknout PC', screenoff: 'Zhasnout monitory', sleep: 'Uspat PC', restart: 'Restartovat PC', shutdown: 'Vypnout PC',
 };
-const ACTION_ICONS = { playpause: 'play', mute: 'speakerOff', discordMute: 'micOff', discordDeaf: 'phonesOff', discordLeave: 'leave' };
-const KINDS = { app: 'Aplikace', url: 'Web', action: 'Funkce', keys: 'Zkratka', text: 'Text', series: 'Série', voice: 'Hovor' };
+const ACTION_ICONS = { playpause: 'play', mute: 'speakerOff', discordMute: 'micOff', discordDeaf: 'phonesOff', discordLeave: 'leave', discordCamera: 'camera', discordShare: 'share' };
+const KINDS = { app: 'Aplikace', url: 'Web', action: 'Funkce', keys: 'Zkratka', text: 'Text', series: 'Série', voice: 'Hovor', sound: 'Zvuk' };
 const COLORS = ['', '#ff7d5c', '#f2b13c', '#8fd06a', '#3fc1a5', '#4aa8f0', '#8f8cf5', '#e07bd0', '#f0566f', '#8a939c'];
 const EMOJIS = ['🎮', '🎧', '🎵', '🎬', '📺', '💬', '📁', '📝', '📚', '🧮', '💻', '🌐', '🔥', '⭐', '❤️', '🚀', '⚡', '🏠', '🌙', '☕', '🎯', '🏆', '🔒', '🧹'];
 const PAGES = { home: ['Domů', 'home'], mixer: ['Zvuk', 'sliders'], perf: ['Výkon', 'pulse'], discord: ['Discord', 'discord'], remote: ['Ovládání', 'pointer'], timer: ['Časovač', 'timer'] };
@@ -38,7 +39,7 @@ const isGame = (b) => b.type === 'app' && /^steam:\/\/rungameid\/\d+$/.test(b.ap
 function face(b) {
   if (b.emoji) return el('span', 'glyph emoji', b.emoji);
   if (b.type === 'keys') return el('span', 'glyph combo', b.keys);
-  const name = b.type === 'action' ? ACTION_ICONS[b.action] || b.action : { voice: 'voice', text: 'text', series: 'series' }[b.type] || 'web';
+  const name = b.type === 'action' ? ACTION_ICONS[b.action] || b.action : { voice: 'voice', text: 'text', series: 'series', sound: 'horn' }[b.type] || 'web';
   return el('span', 'glyph', svg(name));
 }
 // The pictures a button can show, best first: its own one, the game's cover from Steam, the program's icon.
@@ -47,6 +48,7 @@ function pictures(b) {
   if (b.image) list.push(['/api/image?id=' + b.image, b.look !== 'icon']);
   else if (b.emoji) return list;
   else if (isGame(b) && b.look !== 'icon') list.push(['/api/cover?app=' + encodeURIComponent(b.appId), true]);
+  if (b.type === 'sound' && b.emojiId) list.push(['/api/emoji?id=' + b.emojiId, false]);
   if (b.type === 'app' && b.appId) list.push(['/api/icon?v=2&app=' + encodeURIComponent(b.appId), false]);
   return list;
 }
@@ -70,7 +72,7 @@ function dress(k, b) {
     };
     img.onerror = () => {
       k.classList.remove('cover');
-      if (rest.length) show(rest.shift()); else img.replaceWith(face({ type: 'url' }));
+      if (rest.length) show(rest.shift()); else img.replaceWith(face({ type: b.type === 'sound' ? 'sound' : 'url' }));
     };
     k.classList.toggle('cover', full);
     img.style.objectPosition = full ? `50% ${b.focus ?? 35}%` : '';
@@ -149,6 +151,7 @@ function showType() {
   for (const e of document.querySelectorAll('[data-for]')) e.hidden = e.dataset.for !== draft.type;
   if (draft.type === 'app') listApps();
   if (draft.type === 'voice') showVoiceFields(draft);
+  if (draft.type === 'sound') showSoundFields();
   if (draft.type === 'series') {
     const all = config.pages.flatMap((p) => p.buttons).filter((b) => b.type !== 'series' && b.id !== draft.id);
     const add = (step) => () => { if (draft.steps.length < 12) { draft.steps.push(step); touchDraft(); } };
@@ -208,6 +211,52 @@ async function showVoiceFields(b) {
 $('fGuild').onchange = () => fillChannels($('fChannel'), $('fGuild').value).then(() => hooks.draft()).catch(fail);
 $('fChannel').onchange = () => { draft.channel = $('fChannel').value; hooks.draft(); };
 
+// ---------- Soundboard ----------
+let sounds = null;
+async function loadSounds() { return (sounds = await api('GET', '/api/discord/sounds')); }
+// Servers that have some sounds; the ones that come with Discord are last.
+function soundSources() {
+  const all = new Map(sounds.map((s) => [s.from, s.guild]));
+  return [...all].sort((a, b) => (a[0] === '0') - (b[0] === '0') || a[1].localeCompare(b[1], 'cs'));
+}
+function soundFace(s) {
+  if (!s.emojiId) return s.emoji ? el('span', 'emo', s.emoji) : svg('horn');
+  const img = new Image();
+  img.alt = '';
+  img.loading = 'lazy';
+  img.onerror = () => img.replaceWith(svg('horn'));
+  img.src = '/api/emoji?id=' + s.emojiId;
+  return img;
+}
+async function showSoundFields() {
+  let ready = true;
+  try { await loadSounds(); } catch { ready = false; }
+  $('fSoundOff').hidden = ready;
+  $('fSound').hidden = !ready;
+  if (!ready) return;
+  const from = $('fSoundFrom'), sources = soundSources();
+  from.replaceChildren(...sources.map(([id, name]) => new Option(name, id, false, id === draft.from)));
+  listSounds();
+}
+function listSounds() {
+  $('fSounds').replaceChildren(...sounds.filter((s) => s.from === $('fSoundFrom').value).map((s) => {
+    const b = el('button', '', soundFace(s), el('span', '', s.name));
+    b.setAttribute('role', 'option');
+    b.setAttribute('aria-selected', s.id === draft.sound);
+    b.onclick = () => {
+      const old = sounds.find((x) => x.id === draft.sound);
+      autoName(old?.name, s.name);
+      // The sound brings its own emoji, unless the user has picked another one.
+      if (!draft.emoji || draft.emoji === old?.emoji) draft.emoji = draft.image ? '' : s.emoji;
+      Object.assign(draft, { sound: s.id, from: s.from, emojiId: s.emojiId });
+      for (const x of $('fSounds').children) x.setAttribute('aria-selected', x === b);
+      touchDraft();
+    };
+    return b;
+  }));
+}
+$('fSoundFrom').onchange = listSounds;
+
 // Big photos would only slow the tablet down, so they are made smaller before they are sent.
 $('fImage').addEventListener('change', async () => {
   const file = $('fImage').files[0];
@@ -238,7 +287,7 @@ function seeThrough(g, c) {
 $('fImageOff').onclick = () => { draft.image = ''; draft.look = ''; touchDraft(); };
 
 function startForm(b) {
-  draft = { type: 'app', label: '', appId: '', url: '', keys: '', action: 'playpause', text: '', steps: [], color: '', emoji: '', image: '', look: '', ...structuredClone(b || {}) };
+  draft = { type: 'app', label: '', appId: '', url: '', keys: '', action: 'playpause', text: '', steps: [], sound: '', from: '', emojiId: '', color: '', emoji: '', image: '', look: '', ...structuredClone(b || {}) };
   $('fLabel').value = draft.label;
   $('fUrl').value = draft.url;
   $('fKeys').value = draft.keys;
@@ -262,6 +311,10 @@ function readForm() {
     b.guild = $('fGuild').value;
     b.channel = $('fChannel').value;
     b.label ||= $('fChannel').selectedOptions[0]?.text.slice(0, 30) || '';
+  }
+  if (type === 'sound') {
+    if (!draft.sound) throw new Error('Vyber zvuk ze seznamu.');
+    Object.assign(b, { sound: draft.sound, from: draft.from, emojiId: draft.emojiId });
   }
   if (type === 'action') { b.action = draft.action; b.label ||= ACTION_NAMES[b.action].slice(0, 30); }
   return b;

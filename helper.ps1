@@ -107,8 +107,6 @@ struct KEYBDINPUT { public ushort vk; public ushort scan; public uint flags; pub
 // The union in INPUT is as large as MOUSEINPUT, so pad the keyboard variant to that size.
 [StructLayout(LayoutKind.Sequential)]
 struct KEYINPUT { public uint type; public KEYBDINPUT ki; public long pad; }
-[StructLayout(LayoutKind.Sequential)]
-struct LASTINPUTINFO { public uint size; public uint time; }
 
 [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IAudioEndpointVolume {
@@ -142,7 +140,6 @@ public static class Deck {
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
   [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, KEYINPUT[] inputs, int size);
-  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("powrprof.dll")] static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
   [DllImport("ole32.dll")] static extern int PropVariantClear(ref PROPVARIANT v);
@@ -311,10 +308,6 @@ public static class Deck {
       } catch { }
     }
     return o.Append(']').ToString();
-  }
-  public static int IdleSeconds() {
-    var i = new LASTINPUTINFO(); i.size = 8;
-    return GetLastInputInfo(ref i) ? (int)(unchecked((uint)Environment.TickCount - i.time) / 1000) : 0;
   }
 
   // ----- Mixer -----
@@ -602,7 +595,7 @@ function Invoke-Request($r) {
     'state' {
       return @{
         volume = [Deck]::Volume(0); muted = [Deck]::Muted(0)
-        mic = [Deck]::Muted(1); idle = [Deck]::IdleSeconds(); net = [Deck]::Net(); media = (Get-Media)
+        mic = [Deck]::Muted(1); net = [Deck]::Net(); media = (Get-Media)
       }
     }
     'volume' { [Deck]::SetVolume([int]$r.value); return $true }

@@ -2,6 +2,7 @@
 // Discord page, call strip in the side panel and channel picker. Shares helpers with core.js and app.js.
 let dc = { status: 'offline', recent: [] };
 let stream = null, browsing = false, openGuild = '', talkingTo = null;
+let board = false, boardFrom = '';
 
 function listen() {
   stream?.close();
@@ -82,12 +83,56 @@ function channelButton(c, sub) {
   const b = el('button', 'channel', svg('voice'), el('span', 'name', c.name));
   if (sub) b.append(el('span', 'sub', sub));
   if (dc.channel?.id === c.id) b.setAttribute('aria-current', 'true');
+  b.dataset.id = c.id;
   b.onclick = async () => {
     b.classList.add('down');
     if (await tell('/api/discord/join', { channel: c.id })) { browsing = false; paintDiscord(); }
     b.classList.remove('down');
   };
   return b;
+}
+
+// ---------- Who is in which channel ----------
+const crowd = new Map();
+let watched = null;
+function paintCrowd(wrap) {
+  for (const b of wrap.querySelectorAll('.channel')) {
+    const c = crowd.get(b.dataset.id), key = c ? JSON.stringify([c.count, c.people]) : '';
+    if ((b.dataset.crowd || '') === key) continue;
+    b.dataset.crowd = key;
+    b.querySelector('.who')?.remove();
+    if (!c) continue;
+    const more = c.count - c.people.length;
+    b.append(el('span', 'who', el('span', 'stack', ...c.people.map(face2)),
+      el('span', 'names', c.people.map((p) => p.name).join(', ')), ...(more > 0 ? [el('span', 'more', '+' + more)] : [])));
+  }
+  for (const g of wrap.querySelectorAll('.guild')) {
+    const n = [...crowd.values()].reduce((sum, c) => sum + (c.guild === g.dataset.id ? c.count : 0), 0);
+    if ((g.dataset.count || '0') === String(n)) continue;
+    g.dataset.count = n;
+    g.querySelector('.count')?.remove();
+    if (n) g.append(el('span', 'count', n));
+  }
+}
+// Channels on screen are read every five seconds, all the others once a minute, and only while the page is open.
+async function watchCrowd(wrap) {
+  if (watched === wrap) return;
+  watched = wrap;
+  let full = 0;
+  while (watched === wrap && wrap.isConnected && where === 'discord' && dc.status === 'ready') {
+    if (!document.hidden) {
+      const all = Date.now() - full > 60000, ids = [...wrap.querySelectorAll('.channel')].map((b) => b.dataset.id);
+      try {
+        const list = all || ids.length ? await api('GET', '/api/discord/people' + (all ? '' : '?ids=' + ids.join())) : [];
+        if (watched !== wrap) return;
+        if (all) { crowd.clear(); full = Date.now(); } else for (const id of ids) crowd.delete(id);
+        for (const c of list) crowd.set(c.id, c);
+        paintCrowd(wrap);
+      } catch { /* the next round tries again */ }
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  if (watched === wrap) watched = null;
 }
 
 async function showGuild(id, box) {
@@ -98,6 +143,7 @@ async function showGuild(id, box) {
     if (openGuild !== id) return;
     box.replaceChildren(...list.map((c) => channelButton(c)));
     if (!list.length) box.textContent = 'Server nemá žádný hlasový kanál.';
+    paintCrowd(box);
   } catch (e) { fail(e); }
 }
 
@@ -118,6 +164,47 @@ async function browser() {
   }));
   if (openGuild) showGuild(openGuild, cbox);
   return wrap;
+}
+
+// ---------- Soundboard ----------
+async function playSound(s, b) {
+  b.classList.add('down');
+  await tell('/api/discord/sound', { from: s.from, sound: s.id });
+  b.classList.remove('down');
+}
+function soundBoard() {
+  const from = el('div', 'guilds'), grid = el('div', 'sounds'), wrap = el('div', 'board', from, grid);
+  const draw = () => {
+    const sources = soundSources();
+    if (!sources.some(([id]) => id === boardFrom)) boardFrom = sources.some(([id]) => id === dc.channel?.guildId) ? dc.channel.guildId : '0';
+    from.replaceChildren(...sources.map(([id, name]) => {
+      const b = el('button', 'guild', name);
+      b.setAttribute('aria-pressed', id === boardFrom);
+      b.onclick = () => { boardFrom = id; draw(); };
+      return b;
+    }));
+    grid.replaceChildren(...sounds.filter((s) => s.from === boardFrom).map((s) => {
+      const b = el('button', 'sound', soundFace(s), el('span', 'name', s.name));
+      b.onclick = () => playSound(s, b);
+      return b;
+    }));
+    grid.scrollTop = 0;
+  };
+  if (sounds) draw();
+  const had = JSON.stringify(sounds);
+  loadSounds().then(() => { if (JSON.stringify(sounds) !== had) draw(); }).catch(fail);
+  return wrap;
+}
+
+// The camera and sharing need one more permission, which the user gives on the PC.
+async function callKey(action) {
+  if ((action === 'discordCamera' || action === 'discordShare') && !dc.extras) {
+    if (dc.asking) return toast('Potvrď to na PC v okně Discordu.');
+    if (await sure('Povolit kameru a sdílení?', 'Na PC vyskočí okno Discordu, kde to jednou potvrdíš.', 'Povolit')) tell('/api/discord/authorize', {});
+    return;
+  }
+  if (action === 'discordShare' && !dc.sharing) toast('Na PC vyber, co chceš sdílet.');
+  act(action);
 }
 
 function setupForm() {
@@ -154,9 +241,10 @@ let shown = '', changing = false;
 async function paintPage() {
   if (where !== 'discord' || !config) return;
   const inCall = dc.status === 'ready' && dc.channel;
+  if (!inCall) board = false;
   const view = changing && dc.status === 'authorize' ? 'setup' : dc.status !== 'ready' ? dc.status : inCall && !browsing ? 'call' : 'browse';
   // Which view this is, plus whatever it draws only once.
-  const key = view + '|' + (view === 'call' ? dc.channel.id : view === 'browse' ? JSON.stringify([dc.recent, dc.channel?.id]) : dc.error);
+  const key = view + '|' + (view === 'call' ? dc.channel.id + board : view === 'browse' ? JSON.stringify([dc.recent, dc.channel?.id]) : dc.error);
   const box = $('discord');
   if (shown !== key) {
     shown = key;
@@ -174,15 +262,15 @@ async function paintPage() {
       const other = el('button', 'quiet', 'Jiný kanál');
       other.onclick = () => { browsing = true; paintPage(); };
       const keys = el('div', 'callkeys');
-      for (const [action, label] of [['discordMute', 'Ztlumit se'], ['discordDeaf', 'Vypnout zvuk'], ['discordLeave', 'Odejít']]) {
+      for (const [action, label] of [['discordMute', 'Ztlumit se'], ['discordDeaf', 'Vypnout zvuk'], ['discordCamera', 'Kamera'], ['discordShare', 'Sdílet'], ['sounds', 'Zvuky'], ['discordLeave', 'Odejít']]) {
         const b = el('button', action === 'discordLeave' ? 'hang' : '', el('span', 'ico'), el('span', '', label));
         b.dataset.call = action;
-        b.onclick = () => act(action);
+        b.onclick = action === 'sounds' ? () => { board = !board; paintPage(); } : () => callKey(action);
         keys.append(b);
       }
       box.replaceChildren(
         el('header', 'head', el('h1', '', dc.channel.name), el('span', 'soft', dc.channel.guild), el('span', 'grow'), other),
-        el('div', 'people'), keys);
+        board ? soundBoard() : el('div', 'people'), keys);
     } else {
       const b = await browser();
       if (shown !== key) return;
@@ -194,16 +282,27 @@ async function paintPage() {
       box.replaceChildren(b);
     }
   }
+  const open = box.querySelector('.browser');
+  if (open) watchCrowd(open);
   const list = box.querySelector('.people');
   if (list) people(list, personTile);
   for (const b of box.querySelectorAll('[data-call]')) {
-    const off = b.dataset.call === 'discordMute' ? dc.mute : b.dataset.call === 'discordDeaf' && dc.deaf;
+    const a = b.dataset.call;
+    const off = a === 'discordMute' ? dc.mute : a === 'discordDeaf' && dc.deaf;
+    const on = { discordCamera: dc.camera, discordShare: dc.sharing, sounds: board }[a];
     b.classList.toggle('off', !!off);
-    setIcon(b.firstChild, b.dataset.call === 'discordLeave' ? 'leave' : b.dataset.call === 'discordMute' ? (off ? 'micOff' : 'mic') : off ? 'phonesOff' : 'phones');
+    b.classList.toggle('on', !!on);
+    if (on !== undefined) b.setAttribute('aria-pressed', !!on);
+    setIcon(b.firstChild, { discordMute: off ? 'micOff' : 'mic', discordDeaf: off ? 'phonesOff' : 'phones', discordCamera: 'camera', discordShare: 'share', sounds: 'horn', discordLeave: 'leave' }[a]);
   }
 }
 
+let told = '';
 function paintDiscord() {
+  // The panel stays linked when only the camera and sharing were refused, so the reason is just a short message.
+  const word = dc.status !== 'ready' ? '' : dc.asking ? 'Potvrď to na PC v okně Discordu.' : dc.error || '';
+  if (word && word !== told && where === 'discord') toast(word);
+  told = word;
   if (dc.status !== 'authorize') changing = false;
   if (dc.status !== 'ready') guilds = null;
   if (!dc.channel) browsing = false;

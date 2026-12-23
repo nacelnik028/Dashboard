@@ -19,7 +19,7 @@ Aby tablet nezhasínal: Nastavení → Systém → Napájení → vypnutí obraz
 - **Ovládání:** touchpad pro myš na PC, psaní do PC a často používané klávesy.
 - **Časovač:** odpočet s upozorněním a stopky.
 - **Oznámení z PC:** co přijde na PC, vyjede i na panelu. Starší najdeš pod zvonečkem.
-- **Klidový režim:** když se nikdo ničeho nedotkne, zůstanou jen hodiny a hudba.
+- **Klidový režim:** když se panelu chvíli nikdo nedotkne, zůstane jen čas se sekundami. Zpátky ho vrátí ťuknutí.
 
 Barvy, město pro počasí, klidový režim, oznámení a klávesnice na obrazovce se nastavují ozubeným kolem.
 
@@ -39,8 +39,8 @@ Hry ze Steamu mají na tlačítku obal z knihovny Steamu. Přepnout na ikonu neb
 Ťukni na **Upravit** a pak na tlačítko, které chceš změnit. Přetažením ho přesuneš. Ťuknutím na název otevřené stránky ji
 přejmenuješ nebo smažeš.
 
-Tlačítko umí spustit aplikaci, otevřít web, stisknout klávesovou zkratku, napsat text, připojit se do hovoru, spustit jednu
-z připravených funkcí nebo víc tlačítek po sobě.
+Tlačítko umí spustit aplikaci, otevřít web, stisknout klávesovou zkratku, napsat text, připojit se do hovoru, pustit zvuk
+ze soundboardu, spustit jednu z připravených funkcí nebo víc tlačítek po sobě.
 
 ## Oznámení
 
@@ -52,6 +52,12 @@ Spojení s tabletem není šifrované, takže text zpráv jde domácí sítí č
 ## Discord
 
 Panel ukazuje hovor, kdo mluví a kdo je ztlumený nebo neslyší, a umí ztlumit mikrofon i zvuk, odejít, přepnout kanál a změnit hlasitost lidí.
+
+- **Kdo je v kanálu:** u serverů je počet lidí v hovorech a u kanálů jejich jména, ještě než se připojíš.
+- **Zvuky:** soundboard v hovoru. Zvuk může být i tlačítko na domovské obrazovce: **Přidat → Zvuk**. Zvuky z jiných serverů Discord pouští jen s Nitrem.
+- **Kamera a sdílení obrazovky:** poprvé to panel nabídne povolit a na PC to potvrdíš v okně Discordu. Co se má sdílet, vybíráš na PC.
+
+Soundboard, kamera a sdílení nejsou v oficiálním návodu Discordu, takže je může změnit bez varování.
 
 Jednou je potřeba ho propojit. Nejlíp na PC, na adrese `http://localhost:8420`, stránka **Discord**:
 

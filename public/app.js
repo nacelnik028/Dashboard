@@ -215,6 +215,14 @@ const copy = () => structuredClone(config);
 
 // ---------- Rearranging by hand ----------
 let carry = null;
+// The tile whose place in the grid is at this point. A tile that is just moving aside is drawn elsewhere for a while,
+// and going by what is drawn would swap the two back again.
+function keyAt(grid, x, y) {
+  const r = grid.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  x += grid.offsetLeft - r.left; y += grid.offsetTop - r.top + grid.scrollTop;
+  return [...grid.querySelectorAll('.key:not(.add)')].find((n) => x >= n.offsetLeft && x < n.offsetLeft + n.offsetWidth && y >= n.offsetTop && y < n.offsetTop + n.offsetHeight);
+}
 $('pager').addEventListener('pointerdown', (e) => {
   const k = e.target.closest('.key:not(.add)');
   if (!editing || !k || carry || e.button) return;
@@ -252,8 +260,8 @@ $('pager').addEventListener('pointermove', (e) => {
   }
   clearTimeout(carry.wait);
   carry.over = null;
-  const target = under.find((n) => n.classList?.contains('key') && n !== k && n !== carry.ghost && !n.classList.contains('add') && n.parentNode.classList.contains('keys'));
-  if (!target || target.parentNode !== k.parentNode) return;
+  const target = keyAt(k.parentNode, e.clientX, e.clientY);
+  if (!target || target === k) return;
   const all = [...k.parentNode.children], before = new Map(all.map((n) => [n, n.getBoundingClientRect()]));
   target[all.indexOf(k) < all.indexOf(target) ? 'after' : 'before'](k);
   for (const [n, a] of before) {

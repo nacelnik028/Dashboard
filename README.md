@@ -35,7 +35,11 @@ Kdo je spárovaný, může PC ovládat: psát, mačkat klávesy, hýbat myší i
   certifikát** → **Místní počítač** → **Důvěryhodné kořenové certifikační autority**. Když se změní adresa PC, je to potřeba zopakovat.
 - **Spárovaná zařízení** jsou dole v nastavení (ozubené kolo). Ztracený nebo cizí tablet tam odpojíš, ostatní zůstanou
   a okno na PC vypíše nový PIN. Víc než deset zařízení být nemůže. Jedenácté se zeptá, které se má odpojit.
+- **Hádání PINu:** po několika špatných pokusech se párování na minutu zamkne a každé další zamčení trvá dvakrát déle, nejvýš hodinu.
+- **Složka `data`** je přístupná jen tvému účtu a správcům PC. Práva se nastaví při každém spuštění `start.cmd`, jiné účty
+  a programy běžící pod nimi se do ní pak nedostanou.
 - Používej ho jen v domácí síti. Z internetu se panel připojit nenechá.
+  Na tabletu otevírej adresu, kterou vypíše okno na PC, nebo jméno PC v domácí síti. Na jinou adresu panel neodpoví.
 
 ## Úpravy na PC
 

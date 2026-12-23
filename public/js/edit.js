@@ -12,7 +12,7 @@ function removed(text, back) {
 }
 
 // ---------- Button ----------
-let current = null, untouched = '';
+let current = null, untouched = '', saving = false;
 export function editButton(id) {
   if (studio) return tellEditor({ pick: 'button', page: S.page, id });
   const b = id && findButton(id);
@@ -29,6 +29,9 @@ $('cancel').onclick = () => $('editor').close();
 leave.editor = () => { if (formState() === untouched) $('editor').close(); else $('editForm').requestSubmit(); };
 $('editForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
+  // A second tap on a slow network would add a new button twice.
+  if (saving) return;
+  saving = true;
   const { id, page, was } = current;
   try {
     const b = readForm();
@@ -43,7 +46,7 @@ $('editForm').addEventListener('submit', async (ev) => {
     }
     $('editor').close();
     emit('config');
-  } catch (e) { $('editError').textContent = e.message; }
+  } catch (e) { $('editError').textContent = e.message; } finally { saving = false; }
 });
 $('remove').onclick = async () => {
   const { id } = current, name = findButton(id)?.label || '';
@@ -67,6 +70,8 @@ $('pageCancel').onclick = () => $('pageEditor').close();
 leave.pageEditor = () => { if ($('pName').value.trim() === currentPage.name) $('pageEditor').close(); else $('pageForm').requestSubmit(); };
 $('pageForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
+  if (saving) return;
+  saving = true;
   const name = $('pName').value.trim(), id = currentPage.id || newId();
   try {
     if (!name) throw new Error('Stránka potřebuje název.');
@@ -79,7 +84,7 @@ $('pageForm').addEventListener('submit', async (ev) => {
     S.page = S.config.pages.findIndex((p) => p.id === id);
     $('pageEditor').close();
     emit('config');
-  } catch (e) { $('pageError').textContent = e.message; }
+  } catch (e) { $('pageError').textContent = e.message; } finally { saving = false; }
 });
 $('pageRemove').onclick = async () => {
   const { id, name } = currentPage;

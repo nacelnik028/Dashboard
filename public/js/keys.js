@@ -99,7 +99,9 @@ async function press(b, k) {
   if (b.type === 'series' && b.steps.some((s) => RISKY[findButton(s.button)?.action]) && !(await sure(`Spustit ${b.label}?`, 'Série PC uspí, restartuje nebo vypne.', 'Spustit'))) return;
   if (b.type === 'action' && (b.action === 'discordCamera' || b.action === 'discordShare') && S.dc.channel) return callKey(b.action);
   k.classList.add('busy');
-  try { await api('POST', '/api/press', { id: b.id }); k.classList.add('done'); setTimeout(() => k.classList.remove('done'), 450); emit('refresh'); }
+  // The PC answers only after the whole series, with all its waiting.
+  const waits = (b.steps || []).reduce((sum, s) => sum + (s.wait || 0), 0);
+  try { await api('POST', '/api/press', { id: b.id }, 60000 + waits * 1000); k.classList.add('done'); setTimeout(() => k.classList.remove('done'), 450); emit('refresh'); }
   catch (e) { fail(e); } finally { k.classList.remove('busy'); }
 }
 function paintKeys() {

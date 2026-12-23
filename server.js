@@ -5,11 +5,16 @@ const path = require('node:path');
 const { createApp } = require('./lib/app.js');
 const { createHelper } = require('./lib/helper.js');
 const { addresses } = require('./lib/net.js');
+const { keepPrivate } = require('./lib/private.js');
 
 const PORT = Number(process.env.DECK_PORT) || 8420;
 const HOST = process.env.DECK_HOST || '0.0.0.0';
 const DATA = process.env.DECK_DATA || path.join(__dirname, 'data');
-fs.mkdirSync(DATA, { recursive: true });
+const made = fs.mkdirSync(DATA, { recursive: true });
+// A folder from elsewhere that was there before may be shared on purpose, so its rights stay as they are.
+if (made || !process.env.DECK_DATA) {
+  try { keepPrivate(DATA); } catch (e) { console.error(`Složku ${DATA} se nepodařilo zamknout před ostatními účty na PC: ${e.message}`); }
+}
 
 const app = createApp({
   data: DATA,

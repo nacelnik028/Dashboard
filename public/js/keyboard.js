@@ -27,7 +27,7 @@ const oskWanted = () => {
   if (mode !== 'auto') return mode === 'on';
   return lastPointer === 'touch' && /X11|Linux x86/.test(navigator.userAgent);
 };
-const typable = (f) => f?.matches?.('input:not([type=radio]):not(#pin), textarea');
+const typable = (f) => f?.matches?.('input:not([type=radio]):not([type=file]):not(#pin), textarea');
 
 function oskPress(k) {
   const f = oskField;

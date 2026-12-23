@@ -314,8 +314,8 @@ function paintDiscord() {
 }
 
 // ---------- Wiring ----------
-const sendPerson = pump((v) => api('POST', '/api/discord/user', { user: talkingTo, volume: v }));
-const personVol = slider($('personVol'), { max: 200, step: 5, onInput: (v) => { $('personNum').textContent = v + ' %'; sendPerson(v); } });
+const sendPerson = pump((to) => api('POST', '/api/discord/user', to));
+const personVol = slider($('personVol'), { max: 200, step: 5, onInput: (v) => { $('personNum').textContent = v + ' %'; sendPerson({ user: talkingTo, volume: v }); } });
 $('voiceOpen').onclick = () => go('discord');
 $('personMute').onclick = () => {
   const m = S.dc.channel?.members.find((x) => x.id === talkingTo);

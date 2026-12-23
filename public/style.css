@@ -3,6 +3,7 @@
 @property --c1 { syntax: "<color>"; inherits: true; initial-value: #6f86e8; }
 @property --c2 { syntax: "<color>"; inherits: true; initial-value: #31508f; }
 @property --c3 { syntax: "<color>"; inherits: true; initial-value: #3a2f6b; }
+@property --level { syntax: "<number>"; inherits: false; initial-value: 0; }
 
 :root {
   --bg: oklch(from var(--c1) .165 min(c, .028) h);
@@ -141,7 +142,16 @@ h2 { font-size: 19px; font-weight: 620; letter-spacing: -.01em; }
 [data-fit]:not([data-fit=full]) .nocover { font-size: 34px; }
 .player[data-fit=row] { display: grid; grid-template: auto / 60px minmax(0, 1fr) auto; align-content: center; gap: 12px; }
 [data-fit=row] .cover { height: 60px; border-radius: 14px; }
-[data-fit=row] .progress { display: none; }
+/* Beside a call: the title has the whole width, the time stands beside the bar. */
+.player:is([data-fit=lines], [data-fit=two]) { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-content: center; gap: 8px 14px; }
+:is([data-fit=lines], [data-fit=two]) .cover { height: 56px; border-radius: 14px; }
+:is([data-fit=lines], [data-fit=two]) :is(.progress, .transport) { grid-column: 1 / 3; }
+:is([data-fit=lines], [data-fit=two]) .transport button { height: 44px; border-radius: 16px; }
+[data-fit=lines] .progress { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+[data-fit=lines] .progress .slider { grid-area: 1 / 2; }
+[data-fit=lines] #posNow { grid-area: 1 / 1; }
+[data-fit=lines] #posEnd { grid-area: 1 / 3; }
+:is([data-fit=two], [data-fit=row]) .progress { display: none; }
 [data-fit=row] .transport { grid-template-columns: repeat(3, 42px); gap: 6px; }
 [data-fit=row] .transport button { height: 46px; border-radius: 15px; font-size: 22px; }
 
@@ -236,11 +246,11 @@ h2 { font-size: 19px; font-weight: 620; letter-spacing: -.01em; }
 .key::after { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; background: #fff; opacity: 0; transition: opacity .45s; pointer-events: none; }
 .key:active::after { opacity: .14; transition-duration: 0s; }
 .key.done::after { opacity: .3; transition-duration: 0s; }
-.key[data-act] { --tint: oklch(from var(--c1) .6 c h); }
 .key[data-channel], .key.call { --tint: #6f7cf0; }
 .key[data-sound] { --tint: #c08be8; }
 .key.off { --tint: #ff6a58; }
 .key.joined { box-shadow: inset 0 0 0 3px var(--talk); }
+.key > .runs { top: 12px; left: auto; right: 12px; z-index: 2; width: 11px; height: 11px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px rgb(0 0 0 / .38); animation: fade .3s; }
 .key.add { background: none; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .22); color: var(--soft); }
 .editing .key { touch-action: none; }
 .editing .key:not(.add) { animation: wiggle .5s ease-in-out infinite alternate; }
@@ -264,6 +274,16 @@ h2 { font-size: 19px; font-weight: 620; letter-spacing: -.01em; }
 .pill svg { font-size: 26px; }
 .mic { min-width: 164px; }
 .mic.off { background: var(--alert); color: #33100a; font-weight: 640; }
+.output { width: 190px; padding: 0 20px; justify-content: flex-start; }
+#outputIcon { flex: none; }
+#outputText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill:active { background: var(--card2); }
+.places { display: grid; gap: 8px; }
+.places button { height: 64px; padding: 0 20px; border-radius: 22px; background: var(--card); display: flex; align-items: center; gap: 16px; text-align: left; font-weight: 560; }
+.places svg { font-size: 27px; flex: none; }
+.places span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.places button:active { background: var(--card2); }
+.places [aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 640; }
 #timerPill { background: var(--accent); color: var(--on-accent); font-weight: 640; }
 .mini { display: flex; align-items: center; gap: 12px; width: 270px; flex: none; text-align: left; }
 .mini img { width: 58px; height: 58px; flex: none; border-radius: 16px; object-fit: cover; }
@@ -292,11 +312,13 @@ h2 { font-size: 19px; font-weight: 620; letter-spacing: -.01em; }
 .chip { height: 46px; padding: 0 18px; border-radius: 23px; background: var(--card); color: var(--text); font-weight: 540; box-shadow: var(--edge); max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip[aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 640; }
 .faders { flex: 1; min-height: 0; display: flex; gap: 16px; overflow-x: auto; scrollbar-width: none; padding: 4px; margin: -4px; }
-.fader { flex: 1 0 112px; max-width: 168px; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; gap: 12px; }
+.fader { flex: 1 0 112px; max-width: 300px; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; gap: 12px; }
 .fader .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; }
 .slider.tall { --tint: var(--c1); width: 100%; height: 100%; border-radius: 34px; }
 .slider.tall > i { background: linear-gradient(oklch(from var(--tint) .74 min(c, .15) h), oklch(from var(--tint) .5 min(c, .14) h)); transform: translateY(calc((1 - var(--at)) * 100%)); border-radius: 0; }
-.level { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--at) * 100%); background: linear-gradient(rgb(255 255 255 / .5), rgb(255 255 255 / .12)); transform: scaleY(0); transform-origin: bottom; transition: transform .1s linear; pointer-events: none; }
+/* How loud it plays right now: a thin strip of its own, so it is not mistaken for the volume. */
+.level { --level: 0; position: absolute; right: 12px; top: 26px; bottom: 26px; width: 7px; border-radius: 4px; pointer-events: none; transition: --level .1s linear;
+  background: linear-gradient(var(--text), var(--text)) bottom / 100% calc(var(--level) * 100%) no-repeat, rgb(0 0 0 / .38); }
 .slider.tall .num { left: 0; right: 0; bottom: auto; top: 20px; font-size: 27px; color: var(--text); text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
 .fader .ico { position: absolute; left: 0; right: 0; bottom: 20px; display: grid; place-items: center; pointer-events: none; font-size: 46px; }
 .fader .ico img { width: 54px; height: 54px; object-fit: contain; filter: drop-shadow(0 4px 8px rgb(0 0 0 / .35)); }
@@ -586,6 +608,10 @@ body:not(.desk) #fUpload { display: none; }
   .presets { gap: 8px; }
   .timerside { gap: 14px; }
 }
+@media (min-width: 901px) and (max-width: 1100px) {
+  .player[data-fit=row] { grid-template-columns: minmax(0, 1fr) auto; }
+  [data-fit=row] .cover { display: none; }
+}
 /* Narrow and portrait screens */
 @media (max-width: 900px) {
   .deck { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 12px; padding: 12px; }
@@ -604,7 +630,7 @@ body:not(.desk) #fUpload { display: none; }
   .side .player { grid-column: 1 / 3; }
   .clock time { font-size: 17vw; }
   .player, .player[data-fit] { min-height: 0; display: grid; grid-template: auto auto / 76px minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; }
-  .cover, [data-fit] .cover { height: 76px; width: 76px; }
+  .player .cover { height: 76px; width: 76px; }
   .nocover { font-size: 34px; }
   .song { padding: 0; }
   .progress, [data-fit] .progress { display: grid; grid-column: 1 / 4; }
@@ -623,6 +649,8 @@ body:not(.desk) #fUpload { display: none; }
   .mini { width: 56px; }
   .mini span { display: none; }
   .mic { min-width: 0; }
+  .output { width: auto; }
+  #outputText { display: none; }
 }
 @media (max-width: 560px) {
   .side { grid-template-columns: minmax(0, 1fr); }

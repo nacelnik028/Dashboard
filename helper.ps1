@@ -175,6 +175,11 @@ public static class Deck {
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint which);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
+  [DllImport("user32.dll")] static extern IntPtr GetLastActivePopup(IntPtr h);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
+  [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid g, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore s);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr process, ref uint size, StringBuilder id);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
@@ -271,6 +276,66 @@ public static class Deck {
     if (t == "" || t.Length > 40) t = Path.GetFileNameWithoutExtension(path);
     titles[path] = t;
     return t;
+  }
+
+  // ----- Windows of programs -----
+  static string OwnId(IntPtr h, uint pid) {
+    var g = typeof(IPropertyStore).GUID;
+    IPropertyStore s;
+    if (SHGetPropertyStoreForWindow(h, ref g, out s) == 0 && s != null) {
+      var key = new PROPERTYKEY(); key.fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); key.pid = 5;
+      PROPVARIANT v;
+      if (s.GetValue(ref key, out v) == 0) {
+        string id = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "";
+        PropVariantClear(ref v);
+        if (id != "") return id;
+      }
+    }
+    // Apps from the Store do not write it on the window, only on the process.
+    IntPtr p = OpenProcess(0x1000, false, pid);
+    if (p == IntPtr.Zero) return "";
+    try { var b = new StringBuilder(512); uint n = 512; return GetApplicationUserModelId(p, ref n, b) == 0 ? b.ToString() : ""; }
+    finally { CloseHandle(p); }
+  }
+  // The windows a user can switch to, the one used last first. Whose they are is decided in lib/windows.js.
+  public static string Windows() {
+    var o = new StringBuilder("[");
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      int hidden;
+      if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || (GetWindowLong(h, -20) & 0x80) != 0) return true;
+      if (DwmGetWindowAttribute(h, 14, out hidden, 4) == 0 && hidden != 0) return true;
+      var t = new StringBuilder(4);
+      if (GetWindowText(h, t, 4) == 0) return true;
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (o.Length > 1) o.Append(',');
+      o.Append("{\"handle\":").Append(h.ToInt64()).Append(",\"id\":").Append(Q(OwnId(h, pid))).Append(",\"path\":").Append(Q(PathOf(pid))).Append('}');
+      return true;
+    }, IntPtr.Zero);
+    return o.Append(']').ToString();
+  }
+  public static bool Front(long window) {
+    IntPtr h = (IntPtr)window;
+    if (!IsWindow(h)) return false;
+    if (IsIconic(h)) ShowWindowAsync(h, 9);
+    // A question the program is asking lies over its window and is the one to answer.
+    IntPtr top = GetLastActivePopup(h);
+    if (top == IntPtr.Zero || !IsWindowVisible(top)) top = h;
+    for (int i = 0; i < 10; i++) {
+      if (GetForegroundWindow() == top) return true;
+      // Windows lets a program change the front window only right after some input.
+      keybd_event(0, 0, 0, UIntPtr.Zero);
+      keybd_event(0, 0, 2, UIntPtr.Zero);
+      SetForegroundWindow(top);
+      System.Threading.Thread.Sleep(30);
+    }
+    return GetForegroundWindow() == top;
+  }
+  // The same as the cross in the corner: the program may still ask what to do with unsaved work.
+  public static bool Close(long[] windows) {
+    bool ok = false;
+    foreach (long w in windows) ok |= PostMessage((IntPtr)w, 0x10, IntPtr.Zero, IntPtr.Zero);
+    return ok;
   }
 
   // ----- Discord's own window: what to share is picked there, by taps that come from the panel -----
@@ -632,6 +697,27 @@ public static class Deck {
     return s;
   }
 
+  // Only the outputs, without the programs that play: this is read every second.
+  static readonly Dictionary<string, string> names = new Dictionary<string, string>();
+  public static string Outputs() {
+    var e = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+    IMMDevice d; string now = "";
+    if (e.GetDefaultAudioEndpoint(0, 0, out d) == 0 && d != null) d.GetId(out now);
+    IMMDeviceCollection all;
+    if (e.EnumAudioEndpoints(0, 1, out all) != 0) return "[]";
+    var o = new StringBuilder("[");
+    uint n; all.GetCount(out n);
+    for (uint i = 0; i < n; i++) {
+      if (all.Item(i, out d) != 0) continue;
+      string id, name;
+      d.GetId(out id);
+      if (!names.TryGetValue(id, out name)) names[id] = name = DeviceName(d);
+      if (o.Length > 1) o.Append(',');
+      o.Append("{\"id\":").Append(Q(id)).Append(",\"name\":").Append(Q(name)).Append(",\"current\":").Append(id == now ? "true" : "false").Append('}');
+    }
+    return o.Append(']').ToString();
+  }
+
   static void Scan() {
     scanned = DateTime.UtcNow;
     var found = new List<Session>();
@@ -894,12 +980,13 @@ function Get-Notices([bool]$all) {
   return @{ access = $true; ids = $ids; fresh = $fresh }
 }
 
+$script:installed = $null
 function Invoke-Request($r) {
   switch ($r.cmd) {
     'state' {
       return @{
         volume = [Deck]::Volume(0); muted = [Deck]::Muted(0)
-        mic = [Deck]::Muted(1); net = [Deck]::Net(); media = (Get-Media)
+        mic = [Deck]::Muted(1); net = [Deck]::Net(); media = (Get-Media); outputs = [Deck]::Outputs()
       }
     }
     'volume' { [Deck]::SetVolume([int]$r.value); return $true }
@@ -919,6 +1006,15 @@ function Invoke-Request($r) {
     'seek'   { Set-Position ([double]$r.position); return $true }
     'top'    { return [Deck]::Top() }
     'drives' { return [Deck]::Drives() }
+    'windows' { return [Deck]::Windows() }
+    'front'   { return [Deck]::Front([long]$r.handle) }
+    'close'   { return [Deck]::Close([long[]]@($r.handles)) }
+    'target'  {
+      if (-not $script:installed) { $script:installed = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder') }
+      $a = $script:installed.ParseName([string]$r.appId)
+      if (-not $a) { return @{ path = ''; args = '' } }
+      return @{ path = [string]$a.ExtendedProperty('System.Link.TargetParsingPath'); args = [string]$a.ExtendedProperty('System.Link.Arguments') }
+    }
     'pickopen'  { [Deck]::PickOpen(); return $true }
     'pickclose' { [Deck]::PickClose(); return $true }
     'controls'    { return [Deck]::Controls([bool]$r.wake) }

@@ -15,7 +15,8 @@ Aby tablet nezhasínal: Nastavení → Systém → Napájení → vypnutí obraz
 ## Co panel umí
 
 - **Domů:** hodiny, počasí, hudba, hovor na Discordu, vytížení PC, baterka tabletu a tvoje tlačítka.
-- **Zvuk:** hlasitost každé aplikace zvlášť a přepnutí výstupu, třeba ze sluchátek na monitor.
+- **Běžící aplikace:** tlačítko s tečkou má na PC otevřené okno a ťuknutí na něj přepne. Podržením otevřeš nové okno nebo aplikaci zavřeš.
+- **Zvuk:** hlasitost každé aplikace zvlášť a přepnutí výstupu, třeba ze sluchátek na monitor. Výstup jde přepnout i v dolní liště.
 - **Výkon:** grafy procesoru, grafiky a paměti, síť, disky a co nejvíc zatěžuje PC.
 - **Ovládání:** touchpad pro myš na PC, psaní do PC a často používané klávesy.
 - **Časovač:** odpočet s upozorněním a stopky. Když prohlížeč na tabletu nesmí hrát, zazvoní místo něj PC.
@@ -132,6 +133,7 @@ Jak z tabletu udělat zařízení jen na dashboard (vedle Windows): [dashboard-o
 - Potřebuje Node.js. Nic dalšího se neinstaluje.
 - Údaje o grafice fungují jen s kartou NVIDIA. Teplotu procesoru Windows bez ovladače navíc neprozradí.
 - Zkratky nedojdou do programů spuštěných jako správce.
+- Tečku nemá aplikace schovaná u hodin a hra spouštěná přes jiný program (třeba VALORANT přes Riot Client). Ťuknutí je otevře jako obvykle.
 - Přihlášení k Discordu je v `data/discord.json`. Složku `data` nikam nenahrávej (Git ji vynechává).
 - Počasí je z Open-Meteo. Dokud si nevybereš město, nikam se nic neposílá.
 - Baterku tabletu posílá jen samostatný systém (viz výš), z Windows na tabletu ne.

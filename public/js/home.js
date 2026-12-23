@@ -32,4 +32,5 @@ on('config', () => {
   if (S.where !== 'home' && !rail.includes(S.where)) go('home');
 });
 // The player takes what the other cards leave and picks the layout that fits there.
-new ResizeObserver(([e]) => { const h = e.borderBoxSize[0].blockSize; if (h) $('player').dataset.fit = h >= 330 ? 'full' : h >= 200 ? 'small' : 'row'; }).observe($('player'));
+const FITS = [[330, 'full'], [224, 'small'], [170, 'lines'], [136, 'two'], [0, 'row']];
+new ResizeObserver(([e]) => { const h = e.borderBoxSize[0].blockSize; if (h) $('player').dataset.fit = FITS.find(([from]) => h >= from)[1]; }).observe($('player'));

@@ -143,6 +143,7 @@
     <button id="miniPlay" class="round" data-action="playpause" data-play aria-label="Přehrát nebo pozastavit"></button>
     <button data-action="mute" id="mute" class="round" aria-label="Ztlumit zvuk"></button>
     <div id="volume" class="slider" aria-label="Hlasitost"></div>
+    <button id="output" class="pill output" hidden><span id="outputIcon"></span><span id="outputText"></span></button>
     <button id="timerPill" class="pill" hidden><span data-icon="timer"></span><time id="timerPillText"></time></button>
     <button data-action="mic" id="mic" class="pill mic"><span id="micIcon"></span><span id="micText"></span></button>
   </footer>
@@ -192,6 +193,23 @@
     <div class="row end">
       <button type="button" class="soft" id="personMute"></button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="appMenu">
+  <form method="dialog">
+    <h2 id="appName"></h2>
+    <div class="row">
+      <button type="button" class="soft wide" id="appNew">Nové okno</button>
+      <button type="button" class="soft wide danger" id="appClose"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="outputPick">
+  <form method="dialog">
+    <h2>Kde má hrát zvuk?</h2>
+    <div id="outputList" class="places"></div>
   </form>
 </dialog>
 

@@ -13,7 +13,7 @@ function fakeHelper(answers = {}) {
     state: () => ({ volume: 40, muted: 0, mic: 0, net: '[0,0]', media: null }),
     apps: () => [{ name: 'Zebra', id: 'zebra' }, { name: 'Discord', id: 'discord' }],
     mixer: () => JSON.stringify({ peak: 0, apps: [{ path: 'C:\\hra.exe', name: 'Hra', volume: 50, muted: false, peak: 0, active: true }], outputs: [{ id: 'out', name: 'Sluchátka', current: true }] }),
-    top: () => '[]', drives: () => '[]', notices: () => ({ access: true, ids: [], fresh: [] }), screens: () => 1,
+    top: () => '[]', drives: () => '[]', notices: () => ({ access: true, ids: [], fresh: [] }), windows: () => '[]', target: () => ({ path: '', args: '' }), screens: () => 1,
   };
   return {
     calls,

@@ -1,13 +1,13 @@
 // Sound mixer.
 import { $, el, setIcon, svg } from './dom.js';
-import { S, emit, on } from './state.js';
+import { S, on } from './state.js';
 import { api, fail, pump, slider } from './ui.js';
 import { pictureColors } from './colors.js';
 import { act } from './actions.js';
 
 const faders = new Map();   // id -> { box, ctl, send, app }
 const heard = new Set();    // programs that have played since the page opened stay in front
-let mixTimer = null, outputsKey = '';
+let mixTimer = null;
 
 function fader(id, name, icon, onVolume, onMute) {
   const box = el('div', 'fader');
@@ -29,7 +29,7 @@ function fader(id, name, icon, onVolume, onMute) {
       setIcon(mute, muted ? 'speakerOff' : 'speaker');
       // Loudness is heard logarithmically, so show it that way: -48 dB is the bottom.
       const db = peak > 0 ? Math.max(0, 1 + (20 * Math.log10(peak)) / 48) : 0;
-      level.style.transform = `scaleY(${muted ? 0 : db})`;
+      level.style.setProperty('--level', muted ? 0 : db.toFixed(3));
     },
   };
 }
@@ -66,19 +66,6 @@ function paintMixer(m) {
   const order = ['all', ...m.apps.slice().sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'cs')).map((a) => a.id)];
   const boxes = order.map((id) => faders.get(id).box), now = [...$('faders').children];
   if (boxes.length !== now.length || boxes.some((b, i) => b !== now[i])) $('faders').replaceChildren(...boxes);
-
-  const key = JSON.stringify(m.outputs);
-  if (key === outputsKey) return;
-  outputsKey = key;
-  $('outputs').replaceChildren(...m.outputs.map((o) => {
-    // Windows names outputs "Sluchátka (2 - HyperX)": keep the product, which for monitors is the first half.
-    const [, kind, maker] = /^(.*?) \((?:\d+ ?- ?)?(.*)\)$/.exec(o.name) || [, o.name, ''];
-    const b = el('button', 'chip', maker && /^(reproduktor|sluch|speaker|headphone|headset|digit|realtek)/i.test(kind) ? maker : kind);
-    b.title = o.name;
-    b.setAttribute('aria-pressed', o.current);
-    b.onclick = async () => { try { await api('POST', '/api/output', { device: o.id }); emit('refresh'); } catch (e) { fail(e); } };
-    return b;
-  }));
 }
 async function mixLoop() {
   if (S.where !== 'mixer') return;

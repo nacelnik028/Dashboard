@@ -38,6 +38,8 @@ async function sync(s) {
   if (S.rev !== s.rev && !carrying()) { await loadConfig(); if (!carrying()) emit('config'); }
 }
 
+const GONE = $('offline').textContent, SILENT = 'Windows na PC panelu neodpovídají. Zvuk, hudbu a mikrofon teď neukazuje.';
+function warn(text) { $('offline').hidden = !text; if (text && $('offline').textContent !== text) $('offline').textContent = text; }
 let misses = 0, polling = false;
 async function poll() {
   if ($('deck').hidden || document.hidden || polling) return;
@@ -47,12 +49,12 @@ async function poll() {
     S.live = s;
     S.gone = 0;
     misses = 0;
-    $('offline').hidden = true;
+    warn(s.silent && SILENT);
     emit('state', s);
     await sync(s);
     if (lost()) listen();
   } catch (e) {
-    if (e.message !== 'pair' && ++misses >= 2) { S.gone ||= Date.now(); $('offline').hidden = false; }
+    if (e.message !== 'pair' && ++misses >= 2) { S.gone ||= Date.now(); warn(GONE); }
   } finally { polling = false; }
 }
 // A poll may be under way with the old state, so ask again until this change has arrived.
@@ -103,7 +105,7 @@ addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea'
 (async function start() {
   try { await open(); } catch (e) {
     if (e.message === 'pair') return;
-    $('offline').hidden = false;
+    warn(GONE);
     setTimeout(start, 2000);
   }
 })();

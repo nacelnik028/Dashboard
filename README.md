@@ -141,4 +141,6 @@ Jak z tabletu udělat zařízení jen na dashboard (vedle Windows): [dashboard-o
 - Přihlášení k Discordu je v `data/discord.json`. Složku `data` nikam nenahrávej (Git ji vynechává).
 - Počasí je z Open-Meteo. Dokud si nevybereš město, nikam se nic neposílá.
 - Baterku tabletu posílá jen samostatný systém (viz výš), z Windows na tabletu ne.
+- Když se soubor s tlačítky nebo nastavením poškodí, panel ho uloží do `data` jako `config.vadny-….json` nebo `settings.vadny-….json`
+  a pokračuje s tím, co šlo zachránit. Obrázky ze zálohy zůstanou, dokud ji nesmažeš.
 - Tlačítka a domovská obrazovka jsou v `data/config.json`, nastavení v `data/settings.json`, vlastní obrázky v `data/images`.

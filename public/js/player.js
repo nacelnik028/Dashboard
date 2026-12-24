@@ -73,11 +73,11 @@ on('config', () => { if (S.live.ram) paintGauges(S.live); });
 
 function paint(s) {
   paintGauges(s);
-  const m = s.media;
+  const m = s.media, nothing = s.silent ? 'Nevím, co hraje' : 'Nic nehraje';
   song = m ? { ...m, at: Date.now() } : null;
-  setText('title', m?.title || 'Nic nehraje');
-  setText('artist', m?.artist || (m ? '' : 'Pusť si něco na PC'));
-  setText('miniTitle', m?.title || 'Nic nehraje');
+  setText('title', m?.title || nothing);
+  setText('artist', m?.artist || (m || s.silent ? '' : 'Pusť si něco na PC'));
+  setText('miniTitle', m?.title || nothing);
   setText('miniArtist', m?.artist || '');
   for (const b of document.querySelectorAll('[data-play]')) setIcon(b, m?.playing ? 'pause' : 'play');
   const src = m?.art ? '/api/art?k=' + m.art : '';

@@ -207,10 +207,32 @@ public static class Deck {
     float f; v.GetMasterVolumeLevelScalar(out f);
     return (int)Math.Round(f * 100);
   }
+  // Headsets such as HyperX put a virtual microphone in front of the real one, and programs may listen to either.
+  // So every microphone is switched, and only when none is left on is the PC called muted.
+  static List<IAudioEndpointVolume> Mics() {
+    var found = new List<IAudioEndpointVolume>();
+    var e = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+    IMMDeviceCollection all;
+    if (e.EnumAudioEndpoints(1, 1, out all) != 0) return found;
+    uint n; all.GetCount(out n);
+    for (uint i = 0; i < n; i++) {
+      IMMDevice d; object o;
+      var iid = typeof(IAudioEndpointVolume).GUID;
+      if (all.Item(i, out d) == 0 && d.Activate(ref iid, 23, IntPtr.Zero, out o) == 0) found.Add((IAudioEndpointVolume)o);
+    }
+    return found;
+  }
   public static int Muted(int flow) {
-    var v = Endpoint(flow, flow == 1 ? 2 : 0);
+    int m;
+    if (flow == 1) {
+      var mics = Mics();
+      if (mics.Count == 0) return -1;
+      foreach (var mic in mics) if (mic.GetMute(out m) == 0 && m == 0) return 0;
+      return 1;
+    }
+    var v = Endpoint(0, 0);
     if (v == null) return -1;
-    int m; v.GetMute(out m);
+    v.GetMute(out m);
     return m == 0 ? 0 : 1;
   }
   public static void SetVolume(int percent) {
@@ -222,11 +244,15 @@ public static class Deck {
   }
   public static void SetMuted(int flow, bool muted) {
     var g = Guid.Empty;
-    var v = Endpoint(flow, flow == 1 ? 2 : 0);
-    if (v == null) throw new Exception(flow == 1 ? "no-mic" : "no-speaker");
+    if (flow == 1) {
+      var mics = Mics();
+      if (mics.Count == 0) throw new Exception("no-mic");
+      foreach (var mic in mics) mic.SetMute(muted ? 1 : 0, ref g);
+      return;
+    }
+    var v = Endpoint(0, 0);
+    if (v == null) throw new Exception("no-speaker");
     v.SetMute(muted ? 1 : 0, ref g);
-    // Chat apps may use the "communications" mic, games the default one: keep both in step.
-    if (flow == 1) { var w = Endpoint(1, 0); if (w != null) w.SetMute(muted ? 1 : 0, ref g); }
   }
 
   static bool Extended(int vk) {

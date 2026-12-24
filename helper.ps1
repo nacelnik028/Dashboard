@@ -181,6 +181,7 @@ public static class Deck {
   [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid g, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore s);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr process, ref uint size, StringBuilder id);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint which);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
   [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc each, IntPtr p);
@@ -326,6 +327,8 @@ public static class Deck {
   // The windows a user can switch to, the one used last first. Whose they are is decided in lib/windows.js.
   public static string Windows() {
     var o = new StringBuilder("[");
+    // A dialog in front counts as the window it belongs to.
+    IntPtr now = GetForegroundWindow(), front = now == IntPtr.Zero ? now : GetAncestor(now, 3);
     EnumWindows(delegate(IntPtr h, IntPtr p) {
       int hidden;
       if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || (GetWindowLong(h, -20) & 0x80) != 0) return true;
@@ -335,7 +338,7 @@ public static class Deck {
       uint pid;
       GetWindowThreadProcessId(h, out pid);
       if (o.Length > 1) o.Append(',');
-      o.Append("{\"handle\":").Append(h.ToInt64()).Append(",\"id\":").Append(Q(OwnId(h, pid))).Append(",\"path\":").Append(Q(PathOf(pid))).Append('}');
+      o.Append("{\"handle\":").Append(h.ToInt64()).Append(",\"id\":").Append(Q(OwnId(h, pid))).Append(",\"path\":").Append(Q(PathOf(pid))).Append(",\"front\":").Append(h == front ? "true" : "false").Append('}');
       return true;
     }, IntPtr.Zero);
     return o.Append(']').ToString();

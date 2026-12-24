@@ -35,3 +35,10 @@ test('rozložení: prázdné a přehnané se odmítne', () => {
   assert.throws(() => cleanConfig({ pages: [{ buttons: Array(61).fill(url('x')) }] }));
   assert.ok(defaultConfig([]).pages[0].buttons.length > 0);
 });
+
+test('stránka si pamatuje, u kterých aplikací se má otevřít', () => {
+  const page = (more) => cleanConfig({ pages: [{ id: 'p', name: 'A', buttons: [], ...more }] }).pages[0], app = { id: 'VSCode', name: 'Visual Studio Code' };
+  assert.deepEqual(page({ apps: [app, { ...app, name: 'podruhé' }, { id: '' }, null, 'x'], games: true }), { id: 'p', name: 'A', apps: [app], games: true, buttons: [] });
+  assert.deepEqual(page({ apps: [], games: 'ano' }), { id: 'p', name: 'A', buttons: [] });
+  assert.equal(page({ apps: Array.from({ length: 30 }, (_, i) => ({ id: 'a' + i, name: 'x' })) }).apps.length, 20);
+});

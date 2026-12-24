@@ -41,6 +41,12 @@
       <div id="pageBox" class="box">
         <label>Název stránky<input id="pName" maxlength="20" autocomplete="off"></label>
         <fieldset><legend>Tlačítek v řadě</legend><div id="cols" class="segment"></div></fieldset>
+        <fieldset id="pageOpens"><legend>Kdy se stránka otevře sama</legend>
+          <div id="pageApps" class="chips" hidden></div>
+          <input id="pageAppFind" type="search" autocomplete="off" placeholder="Přidat aplikaci" aria-label="Přidat aplikaci, která stránku otevře">
+          <div id="pageAppList" class="picklist short" hidden></div>
+          <p class="hint">Když na PC přepneš do vybrané aplikace, tablet ukáže tuhle stránku.</p>
+        </fieldset>
         <p class="hint">Klikni v náhledu na tlačítko, které chceš upravit. Přetažením ho přesuneš, i na jinou stránku.</p>
         <button id="addKey" class="solid">Přidat tlačítko</button>
         <div class="row">
@@ -65,6 +71,13 @@
     <section id="s-settings">
       <h2>Nastavení</h2>
       <!-- setform.html -->
+      <fieldset><legend>Záloha</legend>
+        <p class="hint">Tlačítka, domovská obrazovka, nastavení a vlastní obrázky v jednom souboru. Discord a spárovaná zařízení v něm nejsou.</p>
+        <div class="row backup">
+          <button id="backupSave" class="solid">Uložit zálohu</button>
+          <label class="chip pickfile">Obnovit ze zálohy<input id="backupLoad" type="file" accept=".json,application/json"></label>
+        </div>
+      </fieldset>
     </section>
   </aside>
 </div>

@@ -42,6 +42,12 @@
 .switch[aria-checked=true] { background: var(--accent); }
 .switch[aria-checked=true]::after { transform: translateX(24px); background: var(--on-accent); }
 
+.backup { margin-top: 12px; }
+.backup .chip { height: 50px; border-radius: 25px; }
+#pageApps { margin-bottom: 12px; }
+#pageAppList { margin-top: 8px; }
+#pageOpens .hint { margin-top: 10px; }
+
 /* The button form in one column, in the order in which a button is made */
 .inspector .editgrid, .inspector .look, .inspector .what { display: contents; }
 .inspector .editgrid > * > * { order: 2; }

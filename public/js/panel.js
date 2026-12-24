@@ -17,6 +17,7 @@ import './weather.js';
 import './mixer.js';
 import './outputs.js';
 import './running.js';
+import './follow.js';
 import './perf.js';
 import './remote.js';
 import './discord.js';

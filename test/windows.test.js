@@ -6,7 +6,7 @@ const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const { startPanel, wait } = require('./lib/panel.js');
-const { belongs } = require('../lib/windows.js');
+const { belongs, isPlayed, createWindows } = require('../lib/windows.js');
 
 const none = () => false;
 const win = (file, id = '') => ({ handle: 1, id, path: file });
@@ -97,4 +97,48 @@ test('výstupy zvuku jsou ve stavu PC', async (t) => {
   const outputs = [{ id: 'a', name: 'Sluchátka', current: true }];
   const p = await panel(t, { state: () => ({ volume: 1, muted: 0, mic: 0, net: '[0,0]', media: null, outputs: JSON.stringify(outputs) }) });
   assert.deepEqual((await p.ask('GET', '/api/state', { cookie: p.cookie })).json.outputs, outputs);
+});
+
+// Which page belongs to the window in front. `front` is the program the user has on the PC right now.
+async function shown(pages, front, targets = {}) {
+  const windows = createWindows({
+    ask: async (cmd, { appId } = {}) => {
+      if (cmd === 'windows') return JSON.stringify([{ handle: 1, id: '', path: 'C:\\Code.exe', front: false }, ...(front ? [{ handle: 2, id: '', path: front, front: true }] : [])]);
+      if (!targets[appId]) throw new Error('app-missing');
+      return { path: targets[appId], args: '' };
+    },
+    pictures: { knownApp: () => false, gameFolder: async () => 'D:\\Steam\\steamapps\\common\\Moje hra' },
+    config: { get: () => ({ pages: pages.map((p) => ({ buttons: [], ...p })) }) },
+  });
+  await windows.check();
+  return windows.show();
+}
+const app = (id) => ({ id, name: id });
+
+test('stránka se vybere podle okna, které je na PC vpředu', async () => {
+  const pages = [{ id: 'main' }, { id: 'play', games: true }, { id: 'mine', apps: [app('gone'), app('steam://rungameid/42')] }, { id: 'code', apps: [app('code')] }], at = { code: 'C:\\Code.exe' };
+  assert.equal(await shown(pages, 'C:\\Code.exe', at), 'code');
+  assert.equal(await shown(pages, 'D:\\Steam\\steamapps\\common\\Moje hra\\hra.exe', at), 'mine', 'vybraná hra má přednost před jakoukoli');
+  assert.equal(await shown(pages, 'D:\\Steam\\steamapps\\common\\Jina\\hra.exe', at), 'play');
+  assert.equal(await shown(pages, 'C:\\Windows\\notepad.exe', at), null, 'aplikace bez stránky');
+  assert.equal(await shown(pages, '', at), null, 'okno, o kterém nic nevíme');
+  assert.equal(await shown(pages, null, at), null, 'Kód má okno, ale není vpředu');
+});
+
+test('hra se pozná podle složky, spouštěč her hra není', () => {
+  for (const yes of ['D:\\SteamLibrary\\steamapps\\common\\RimWorld\\RimWorldWin64.exe', 'C:\\Program Files\\Epic Games\\Fortnite\\Fortnite.exe', 'C:\\Riot Games\\VALORANT\\live\\VALORANT.exe',
+    'C:\\XboxGames\\Forza\\Content\\forza.exe', 'C:\\U\\AppData\\Local\\Roblox\\Versions\\version-1\\RobloxPlayerBeta.exe', 'C:\\U\\.minecraft\\runtime\\java-runtime-gamma\\bin\\javaw.exe']) assert.ok(isPlayed(yes), yes);
+  for (const no of ['C:\\Program Files (x86)\\Steam\\steam.exe', 'C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe',
+    'C:\\Riot Games\\Riot Client\\RiotClientServices.exe', 'C:\\Program Files\\Epic Games\\UE_5.4\\Engine\\UnrealEditor.exe', 'C:\\Windows\\explorer.exe', '']) assert.ok(!isPlayed(no), no);
+});
+
+test('panel se dozví, kterou stránku má ukázat', async (t) => {
+  const p = await startPanel(t, { files: { 'config.json': { pages: [{ id: 'a', name: 'A', buttons: [] }, { id: 'b', name: 'B', games: true, buttons: [] }] } },
+    answers: { windows: () => JSON.stringify([{ handle: 1, id: '', path: 'C:\\steamapps\\common\\Hra\\hra.exe', front: true }]) } }), { cookie } = await p.pair();
+  const state = async () => (await p.ask('GET', '/api/state', { cookie })).json.show;
+  assert.equal(await state(), null);
+  const events = await new Promise((done) => https.get({ host: '127.0.0.1', port: p.port, path: '/api/events', headers: { Cookie: cookie }, rejectUnauthorized: false, agent: false }, done));
+  await wait(300);
+  assert.equal(await state(), 'b');
+  events.destroy();
 });

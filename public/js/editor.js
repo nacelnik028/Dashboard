@@ -1,13 +1,14 @@
 // Editor on the PC. The panel itself runs in the frame as a live preview; every change is saved at once and the tablet follows.
 import { $, el, setIcon, setText, svg } from './dom.js';
 import { S, emit, on } from './state.js';
-import { api, fail, sure } from './ui.js';
-import { changeConfig, changeSettings, findButton, findPage, loadConfig, newId, placeOf, putButton } from './changes.js';
+import { api, fail, sure, toast } from './ui.js';
+import { changeConfig, changeSettings, findButton, findPage, loadConfig, newId, placeOf, putButton, takeConfig } from './changes.js';
 import { skyColors, useColors } from './colors.js';
 import { PAGES } from './tile.js';
 import { readForm, showType, startForm } from './keyform.js';
 import { listDevices, listNoticeApps, showOnly } from './setform.js';
 import { sortlist } from './sortlist.js';
+import { paintPageApps, startPageApps } from './pageapps.js';
 
 const SECTIONS = { home: ['Domů', 'home'], keys: ['Tlačítka', 'tiles'], settings: ['Nastavení', 'gear'] };
 const WIDGET_NAMES = {
@@ -145,10 +146,12 @@ function paintKeysPage() {
   }
   if (document.activeElement !== $('pName')) $('pName').value = p.name;
   mark($('cols'), p.cols || '');
+  paintPageApps(p);
   $('pageLeft').hidden = $('pageRight').hidden = $('pageRemove').hidden = pages.length < 2;
   $('pageLeft').disabled = page === 0;
   $('pageRight').disabled = page === pages.length - 1;
 }
+startPageApps((edit) => { const at = pageId(); return commit((c) => { const p = findPage(at, c); return p ? edit(p, c.pages) : false; }).then(paintKeysPage); });
 function openPage(i) { closeKey(); S.page = Math.max(0, i); paintKeysPage(); tellPanel({ page: S.page, chosen: null }); }
 const sendName = later((at, name) => { if (name.trim()) changePage((p) => { p.name = name; }, 'page' + at, at); });
 $('pName').addEventListener('input', () => sendName(pageId(), $('pName').value));
@@ -227,6 +230,38 @@ $('keyCopy').onclick = async () => {
   await commit((c) => { const at = placeOf(c, from); if (!at) return false; at.list.splice(at.i + 1, 0, { ...at.list[at.i], id }); });
   if (findButton(id)) openKey(id);
 };
+
+// ---------- Backup ----------
+$('backupSave').onclick = async () => {
+  try {
+    await queue; // what was changed a moment ago belongs in it too
+    const all = await api('GET', '/api/backup'), a = el('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(all)], { type: 'application/json' }));
+    a.download = `panel-zaloha-${new Date().toLocaleDateString('sv-SE')}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { fail(e); }
+};
+$('backupLoad').addEventListener('change', async () => {
+  const file = $('backupLoad').files[0];
+  $('backupLoad').value = '';
+  if (!file) return;
+  let all = null;
+  try { all = JSON.parse(await file.text()); } catch { /* the message below says it */ }
+  if (all?.kind !== 'panel-pro-tablet') return toast('Tohle není záloha panelu.');
+  const from = new Date(all.saved), when = isNaN(from) ? '' : ` z ${from.toLocaleDateString('cs-CZ')}`;
+  if (!(await sure(`Obnovit zálohu${when}?`, 'Nahradí všechna tlačítka, stránky i nastavení. Dokud editor nezavřeš, jde to vzít zpátky tlačítkem Vrátit změnu.', 'Obnovit'))) return;
+  queue = queue.then(async () => {
+    const [settings] = await Promise.all([api('GET', '/api/settings'), loadConfig()]), before = S.config;
+    const now = await api('POST', '/api/restore', all, 120000);
+    takeConfig(now);
+    S.settings = now.settings;
+    remember({ config: before, settings, after: S.rev });
+    paintAll();
+    tellPanel({ refresh: true, page: S.page, chosen: null });
+    toast('Záloha je obnovená.');
+  }).catch(fail);
+});
 
 // ---------- Preview ----------
 function fit() {

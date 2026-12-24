@@ -16,6 +16,7 @@ Aby tablet nezhasínal: Nastavení → Systém → Napájení → vypnutí obraz
 
 - **Domů:** hodiny, počasí, hudba, hovor na Discordu, vytížení PC, baterka tabletu a tvoje tlačítka.
 - **Běžící aplikace:** tlačítko s tečkou má na PC otevřené okno a ťuknutí na něj přepne. Podržením otevřeš nové okno nebo aplikaci zavřeš.
+- **Stránky podle aplikace:** zapneš hru a tablet sám přepne na stránku s hrami. Která aplikace otevře kterou stránku, vybereš v úpravách na PC.
 - **Zvuk:** hlasitost každé aplikace zvlášť a přepnutí výstupu, třeba ze sluchátek na monitor. Výstup jde přepnout i v dolní liště.
 - **Výkon:** grafy procesoru, grafiky a paměti, síť, disky a co nejvíc zatěžuje PC.
 - **Ovládání:** touchpad pro myš na PC, psaní do PC a často používané klávesy.
@@ -54,7 +55,12 @@ tabletu zároveň, změny se spojí. Když na obou změníš stejné tlačítko,
 
 - **Domů:** které karty jsou vedle tlačítek a v jakém pořadí, na které straně, vlastní poznámka a stránky v liště.
 - **Tlačítka:** klikni v náhledu na tlačítko, nebo ho přetáhni. Jde nahrát i vlastní obrázek.
-- **Nastavení:** stejné jako na tabletu.
+- **Kdy se stránka otevře sama:** u stránky vyber aplikace, nebo **Jakákoli hra**. Když je na PC přepneš dopředu, tablet stránku ukáže
+  do pár vteřin. Stránka, kterou si pak vybereš ručně, zůstane, dokud nepřepneš jinam. Během úprav panel nepřepíná.
+- **Nastavení:** stejné jako na tabletu, a navíc záloha.
+
+**Záloha** uloží tlačítka, stránky, nastavení a vlastní obrázky do jednoho souboru a na stejném místě ho zase načte, i na jiném PC.
+Discord a tablet je na novém PC potřeba propojit znovu, přihlášení ani klíče v záloze nejsou.
 
 Hry ze Steamu mají na tlačítku obal z knihovny Steamu. Přepnout na ikonu nebo posunout výřez jde dole u tlačítka.
 
@@ -137,6 +143,7 @@ Jak z tabletu udělat zařízení jen na dashboard (vedle Windows): [dashboard-o
 - Potřebuje Node.js. Nic dalšího se neinstaluje.
 - Údaje o grafice fungují jen s kartou NVIDIA. Teplotu procesoru Windows bez ovladače navíc neprozradí.
 - Zkratky nedojdou do programů spuštěných jako správce.
+- **Jakákoli hra** pozná hry ze Steamu, Epicu, Riotu, Xboxu, GOG, Ubisoftu a EA podle složky, a k tomu Roblox a Minecraft. Jinou hru přidej jménem.
 - Tečku nemá aplikace schovaná u hodin a hra spouštěná přes jiný program (třeba VALORANT přes Riot Client). Ťuknutí je otevře jako obvykle.
 - Přihlášení k Discordu je v `data/discord.json`. Složku `data` nikam nenahrávej (Git ji vynechává).
 - Počasí je z Open-Meteo. Dokud si nevybereš město, nikam se nic neposílá.

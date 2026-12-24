@@ -6,7 +6,7 @@ import { findButton } from './changes.js';
 import { ACTION_ICONS, ACTION_NAMES, COLORS, EMOJIS, KINDS, dress, isGame } from './tile.js';
 import { loadGuilds, loadSounds, soundFace, soundSources, sounds } from './discord-data.js';
 
-const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 let apps = null, draft = null;
 export const formState = () => JSON.stringify(draft);
 

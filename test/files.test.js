@@ -72,6 +72,8 @@ test('helper.ps1 opravdu běží (jen čte, nic nemačká)', { skip: process.pla
   t.after(() => h.stop());
   const state = await h.ask('state', {}, 60000);
   assert.ok('volume' in state && Array.isArray(JSON.parse(state.net)));
+  const open = JSON.parse(await h.ask('windows'));
+  assert.ok(open.every((w) => typeof w.front === 'boolean') && open.filter((w) => w.front).length <= 1);
   assert.ok(await h.ask('screens') >= 1);
   assert.equal(await h.ask('press', { stamp: -1, n: 0 }), false, 'starý seznam se nepoužije');
   await assert.rejects(h.ask('nesmysl'), /unknown-command/);

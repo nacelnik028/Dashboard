@@ -6,6 +6,7 @@ import { findButton } from './changes.js';
 import { dress } from './tile.js';
 import { RISKY } from './actions.js';
 import { callKey } from './share.js';
+import { gitCard } from './git.js';
 import { editButton, editPage } from './edit.js';
 
 function renderTabs() {
@@ -50,6 +51,7 @@ function render() {
     grid.dataset.page = pi;
     grid.dataset.id = p.id;
     grid.dataset.cols = p.cols || '';
+    if (p.git) grid.append(gitCard());
     grid.append(...p.buttons.map((b) => {
       const k = el('button', 'key');
       k.dataset.id = b.id;
@@ -74,10 +76,10 @@ function render() {
 
 // Picks the number of columns that makes the tiles closest to a comfortable, slightly wide square.
 export function layoutKeys() {
-  const w = $('pager').clientWidth, h = $('pager').clientHeight, gap = 14;
+  const w = $('pager').clientWidth, all = $('pager').clientHeight, gap = 14;
   if (!w) return;
   for (const grid of $('pager').children) {
-    const n = Math.max(1, grid.children.length);
+    const git = grid.querySelector('.git'), n = Math.max(1, grid.children.length - (git ? 1 : 0)), h = all - (git ? git.offsetHeight + gap : 0);
     let best = 3, score = Infinity, tall = 150;
     const fixed = Number(grid.dataset.cols);
     for (let cols = fixed || 2; cols <= (fixed || 8); cols++) {

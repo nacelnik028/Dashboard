@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseKeys, cleanButton, cleanConfig, defaultConfig, ACTION_IDS } = require('../lib/config.js');
+const { parseKeys, cleanButton, cleanConfig, defaultConfig, codePage, ACTION_IDS } = require('../lib/config.js');
 
 const url = (label, id) => ({ ...(id ? { id } : {}), label, type: 'url', url: 'https://example.com' });
 
@@ -40,5 +40,17 @@ test('stránka si pamatuje, u kterých aplikací se má otevřít', () => {
   const page = (more) => cleanConfig({ pages: [{ id: 'p', name: 'A', buttons: [], ...more }] }).pages[0], app = { id: 'VSCode', name: 'Visual Studio Code' };
   assert.deepEqual(page({ apps: [app, { ...app, name: 'podruhé' }, { id: '' }, null, 'x'], games: true }), { id: 'p', name: 'A', apps: [app], games: true, buttons: [] });
   assert.deepEqual(page({ apps: [], games: 'ano' }), { id: 'p', name: 'A', buttons: [] });
+  assert.equal(page({ git: true }).git, true);
+  assert.equal('git' in page({ git: 'ano' }), false);
   assert.equal(page({ apps: Array.from({ length: 30 }, (_, i) => ({ id: 'a' + i, name: 'x' })) }).apps.length, 20);
+});
+
+test('stránka pro VS Code: git, vlastní aplikace a zkratky, které jdou zmáčknout', () => {
+  const code = { id: 'Microsoft.VisualStudioCode', name: 'Visual Studio Code' }, [p] = cleanConfig({ pages: [codePage(code)] }).pages;
+  assert.deepEqual([p.name, p.git, p.apps], ['VS Code', true, [code]]);
+  assert.equal(p.buttons.length, 12);
+  assert.ok(p.buttons.every((b) => b.type === 'keys' && parseKeys(b.keys)));
+  assert.equal(new Set(p.buttons.map((b) => b.keys)).size, 12);
+  assert.ok(defaultConfig([code]).pages.some((x) => x.git), 'nový panel ji má, když je VS Code na PC');
+  assert.ok(!defaultConfig([]).pages.some((x) => x.git));
 });

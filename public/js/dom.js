@@ -43,6 +43,7 @@ const ICONS = {
   voice: '<path d="M5 10v4M9 6.5v11M13 9v6M17 4.5v15M21 10v4"/>',
   discord: '<path d="M8.5 6.5C6.8 6.8 5.3 7.5 5.3 7.5 3.5 10.5 3 14 3.2 17c1.5 1.2 3 1.8 4.5 2l1.2-2M15.5 6.5c1.7.3 3.2 1 3.2 1 1.8 3 2.3 6.5 2.1 9.5-1.5 1.2-3 1.8-4.5 2l-1.2-2M7.5 16.5c3 1.3 6 1.3 9 0M8.5 6.5c2.3-.5 4.7-.5 7 0"/><circle cx="9.2" cy="12.7" r="1.1" fill="currentColor"/><circle cx="14.8" cy="12.7" r="1.1" fill="currentColor"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
+  branch: '<circle cx="7" cy="5.5" r="2.2"/><circle cx="7" cy="18.5" r="2.2"/><circle cx="17" cy="8" r="2.2"/><path d="M7 7.7v8.6M17 10.2c0 4-5.5 3-9 5.8"/>',
   camera: '<rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="m15.5 11 5.5-3.2v8.4L15.5 13"/>',
   share: '<rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20M12 13.5v-6M9.3 10 12 7.3l2.7 2.7"/>',
   horn: '<path d="M4 9.8v4.4h3l9 4.3v-13L7 9.8zM8 14.7V19h3v-2.9M19.5 9.5a4 4 0 0 1 0 5"/>',

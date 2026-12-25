@@ -121,6 +121,7 @@ function flash(box, id) {
 
 // ---------- Pages with buttons ----------
 segment($('cols'), [['', 'Auto'], ...[3, 4, 5, 6, 7].map((n) => [n, String(n)])], (v) => changePage((p) => { if (v) p.cols = v; else delete p.cols; }));
+$('pageGit').onclick = () => changePage((p) => { if (p.git) delete p.git; else p.git = true; });
 // The page is found by its id: the tablet may have moved it meanwhile.
 function changePage(edit, tag, at = pageId()) {
   return commit((c) => { const p = findPage(at, c); return p ? edit(p) : false; }, tag).then(paintKeysPage);
@@ -147,6 +148,7 @@ function paintKeysPage() {
   if (document.activeElement !== $('pName')) $('pName').value = p.name;
   mark($('cols'), p.cols || '');
   paintPageApps(p);
+  $('pageGit').setAttribute('aria-checked', !!p.git);
   $('pageLeft').hidden = $('pageRight').hidden = $('pageRemove').hidden = pages.length < 2;
   $('pageLeft').disabled = page === 0;
   $('pageRight').disabled = page === pages.length - 1;

@@ -333,12 +333,12 @@ public static class Deck {
       int hidden;
       if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || (GetWindowLong(h, -20) & 0x80) != 0) return true;
       if (DwmGetWindowAttribute(h, 14, out hidden, 4) == 0 && hidden != 0) return true;
-      var t = new StringBuilder(4);
-      if (GetWindowText(h, t, 4) == 0) return true;
+      var t = new StringBuilder(512);
+      if (GetWindowText(h, t, 512) == 0) return true;
       uint pid;
       GetWindowThreadProcessId(h, out pid);
       if (o.Length > 1) o.Append(',');
-      o.Append("{\"handle\":").Append(h.ToInt64()).Append(",\"id\":").Append(Q(OwnId(h, pid))).Append(",\"path\":").Append(Q(PathOf(pid))).Append(",\"front\":").Append(h == front ? "true" : "false").Append('}');
+      o.Append("{\"handle\":").Append(h.ToInt64()).Append(",\"id\":").Append(Q(OwnId(h, pid))).Append(",\"path\":").Append(Q(PathOf(pid))).Append(",\"title\":").Append(Q(t.ToString())).Append(",\"front\":").Append(h == front ? "true" : "false").Append('}');
       return true;
     }, IntPtr.Zero);
     return o.Append(']').ToString();

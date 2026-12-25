@@ -45,6 +45,9 @@
 .backup { margin-top: 12px; }
 .backup .chip { height: 50px; border-radius: 25px; }
 #pageApps { margin-bottom: 12px; }
+.pagegit { display: flex; align-items: center; gap: 14px; }
+.pagegit .switch { flex: none; }
+.pagegit small { display: block; color: var(--soft); font-size: 14.5px; }
 #pageAppList { margin-top: 8px; }
 #pageOpens .hint { margin-top: 10px; }
 
